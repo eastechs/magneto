@@ -1,0 +1,13 @@
+/app
+/magneto
+/node_modules
+/.vite
+/public/build
+/public/hot
+/bootstrap/ssr
+.env
+/storage/framework/air
+/storage/framework/air-queue
+/storage/magneto
+/storage/*.sqlite
+/storage/*.sqlite-*
