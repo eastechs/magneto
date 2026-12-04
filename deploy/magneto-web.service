@@ -1,0 +1,29 @@
+[Unit]
+Description=Magneto Web Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=magneto
+Group=magneto
+WorkingDirectory=/opt/magneto
+ExecStart=/opt/magneto/magneto serve
+Restart=on-failure
+RestartSec=3
+
+# Hardening: lock the host filesystem read-only except /var/lib/magneto
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/var/lib/magneto
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

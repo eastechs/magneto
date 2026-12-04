@@ -26,12 +26,19 @@ type Scanner interface {
 	Scan(ctx context.Context, absPath string) (Result, error)
 }
 
-func New(driver string) Scanner {
-	switch strings.ToLower(strings.TrimSpace(driver)) {
+type Config struct {
+	Driver        string
+	ClamAVAddress string
+}
+
+func New(cfg Config) Scanner {
+	switch strings.ToLower(strings.TrimSpace(cfg.Driver)) {
 	case "", "noop", "disabled", "none":
 		return Noop{}
+	case "clamav", "clamd":
+		return NewClamAV(cfg.ClamAVAddress)
 	default:
-		return Noop{configuredDriver: driver}
+		return Noop{configuredDriver: cfg.Driver}
 	}
 }
 
@@ -48,7 +55,7 @@ func (n Noop) Name() string {
 }
 
 func (n Noop) Scan(_ context.Context, _ string) (Result, error) {
-	summary := "No threat scanner configured. Implement scanner.Scanner and set MAGNETO_SCANNER_DRIVER to enable ClamAV or VirusTotal."
+	summary := "No threat scanner configured. Set MAGNETO_SCANNER_DRIVER=clamav (or wire another scanner.Scanner) to enable scanning."
 	if n.configuredDriver != "" {
 		summary = "Scanner driver \"" + n.configuredDriver + "\" is not wired yet; scan skipped."
 	}

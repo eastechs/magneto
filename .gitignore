@@ -1,4 +1,5 @@
 /app
+/dist
 /magneto
 /node_modules
 /.vite

@@ -6,7 +6,7 @@ A self-hosted put.io-style download manager built with **Laravel for Go**, **Ine
 
 - **Embedded Download Engine (`downloader/`):** Downloads `magnet:` links, `.torrent` files (via `github.com/anacrolix/torrent` with DHT & PEX, seeding disabled by default), direct HTTP/HTTPS file URLs, and direct uploads.
 - **Pure-Go Archive Extraction (`vault/`):** Automatically extracts `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.7z`, and `.rar` archives into directories (with per-transfer toggle and manual extract in the file browser) using `github.com/mholt/archives`, protected against zip-slip path traversal.
-- **Pluggable Threat Scanner (`scanner/`):** Implements `scanner.Scanner` so you can drop in ClamAV, VirusTotal, or custom scanners later by setting `MAGNETO_SCANNER_DRIVER`. Infected transfers are automatically quarantined and blocked from extraction.
+- **Pluggable Threat Scanner (`scanner/`):** Ships with `noop` (default) and a built-in **ClamAV** (`clamd` `INSTREAM` socket/TCP) driver (`MAGNETO_SCANNER_DRIVER=clamav`). Infected transfers are automatically quarantined and skipped by auto-extract.
 - **File Browser & On-the-Fly Streaming ZIPs:** Browse downloaded/extracted directories, download individual files (with HTTP Range/resume support), or stream any folder or multi-file selection as a `.zip` without creating temp archives on disk.
 - **Single-User Auth:** First visit creates the owner account and automatically locks registration thereafter.
 
@@ -22,38 +22,34 @@ npm run dev
 - Go queue worker (`queue:work`, processes downloads, scans, and archive extraction)
 - Vite+ dev server
 
-## Deploying to a DigitalOcean Droplet
+## Deploying to VMPal (Ubuntu ARM64 VM) or DigitalOcean Droplet
 
-1. **Build the frontend and Linux binary locally (or on the Droplet):**
+Everything needed for an isolated Linux VM deployment lives in `deploy/`:
+- `deploy/deploy-vm.sh` — Cross-compiles the static Linux binary + frontend bundle on your Mac and deploys over SSH.
+- `deploy/setup-vm.sh` — Idempotent VM bootstrap (creates the `magneto` user, `/opt/magneto`, `/var/lib/magneto/vault`, `.env`, generates `APP_KEY`, runs migrations, and installs/restarts hardened systemd services).
+- `deploy/magneto-web.service` & `deploy/magneto-worker.service` — Hardened systemd units (`ProtectSystem=strict`, `ProtectHome=true`, `NoNewPrivileges=true`, writable only in `/var/lib/magneto`).
 
-   ```bash
-   npm run build
-   GOOS=linux GOARCH=amd64 go build -o magneto .
-   ```
+### One-command deploy
 
-2. **Copy `magneto`, `public/build`, and `.env` to your Droplet** (e.g. `/opt/magneto`), setting:
+```bash
+# VMPal Ubuntu ARM64 VM (default ARCH=arm64)
+./deploy/deploy-vm.sh ubuntu@<vm-ip>
 
-   ```ini
-   APP_ENV=production
-   APP_DEBUG=false
-   APP_URL=https://magneto.yourdomain.com
-   DATABASE_URL=sqlite:/var/lib/magneto/magneto.sqlite
-   MAGNETO_STORAGE_PATH=/mnt/volume/magneto
-   MAGNETO_ALLOW_SEEDING=false
-   MAGNETO_SCANNER_DRIVER=noop
-   ```
+# Custom SSH port (e.g. VMPal port forwarding)
+SSH_PORT=2222 ./deploy/deploy-vm.sh ubuntu@127.0.0.1
 
-3. **Run migrations & start both web + queue worker under systemd:**
+# DigitalOcean Droplet (x86_64)
+ARCH=amd64 ./deploy/deploy-vm.sh root@<droplet-ip>
+```
 
-   ```bash
-   ./magneto migrate
-   # Optional: create owner user via CLI instead of web first-run setup
-   ./magneto user:create --name="Dave" --email="you@example.com" --password="your-strong-password"
-   ```
+### Enabling ClamAV inside the VM (optional, recommended with 4 GB RAM)
 
-   - Web service: `/opt/magneto/magneto serve` (reverse-proxied behind Caddy or Nginx with HTTPS)
-   - Worker service: `/opt/magneto/magneto queue:work`
-   - Open TCP/UDP port `42069` (or your `MAGNETO_TORRENT_PORT`) on the Droplet firewall for BitTorrent DHT/peers.
+```bash
+sudo apt update && sudo apt install -y clamav-daemon
+sudo systemctl enable --now clamav-daemon
+sudo sed -i 's/^MAGNETO_SCANNER_DRIVER=.*/MAGNETO_SCANNER_DRIVER=clamav/' /opt/magneto/.env
+sudo systemctl restart magneto-web magneto-worker
+```
 
 ## Verification Commands
 

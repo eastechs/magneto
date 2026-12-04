@@ -27,9 +27,12 @@ func New(env *config.Env, app *laravel.App) Services {
 	})
 
 	return Services{
-		Vault:              v,
-		Downloader:         engine,
-		Scanner:            scanner.New(env.String("MAGNETO_SCANNER_DRIVER", "noop")),
+		Vault:      v,
+		Downloader: engine,
+		Scanner: scanner.New(scanner.Config{
+			Driver:        env.String("MAGNETO_SCANNER_DRIVER", "noop"),
+			ClamAVAddress: env.String("MAGNETO_CLAMAV_ADDRESS", "unix:///run/clamav/clamd.ctl"),
+		}),
 		AutoExtractDefault: env.Bool("MAGNETO_AUTO_EXTRACT_DEFAULT", true),
 	}
 }
