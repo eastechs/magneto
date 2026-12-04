@@ -1,0 +1,43 @@
+package transferretries
+
+import (
+	"fmt"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/inertia"
+	"go.laravel.com/model"
+	"go.laravel.com/queue"
+	"go.laravel.com/web"
+
+	"app/jobs"
+	"app/models"
+)
+
+func Store(r *web.Request) *web.Response {
+	transfer, err := model.FromRoute[models.Transfer](r, "transfer")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.ManageTransfer(&transfer)); err != nil {
+		return web.Fail(err)
+	}
+
+	transfer.Status = models.TransferQueued
+	transfer.Progress = 0
+	transfer.DownloadedBytes = 0
+	transfer.DownloadSpeed = 0
+	transfer.Peers = 0
+	transfer.ErrorMessage = nil
+	transfer.CompletedAt = nil
+	if err := model.Save(r, &transfer); err != nil {
+		return web.Fail(err)
+	}
+
+	if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: transfer.ID}); err != nil {
+		return web.Fail(err)
+	}
+
+	inertia.Flash(r, "toast", fmt.Sprintf("Retrying %q.", transfer.Name))
+
+	return web.RedirectRoute("dashboard")
+}

@@ -1,0 +1,291 @@
+package actions
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"go.laravel.com/date"
+	"go.laravel.com/model"
+
+	"app/downloader"
+	"app/models"
+	"app/scanner"
+	"app/services"
+	"app/vault"
+)
+
+func ProcessTransfer(ctx context.Context, transferID int64) error {
+	rows, err := model.Query[models.Transfer]().WhereEq("id", transferID).Get(ctx)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	transfer := rows[0]
+
+	if transfer.Status == models.TransferCancelled || transfer.Status == models.TransferCancelling {
+		return markCancelled(ctx, &transfer)
+	}
+
+	svc := services.From(ctx)
+	dlCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	// Step 1: Download (unless it was a direct file upload already placed in the vault)...
+	if transfer.SourceType != models.SourceUpload {
+		transfer.Status = models.TransferDownloading
+		if transfer.SourceType == models.SourceMagnet {
+			transfer.Status = models.TransferFetchingMetadata
+		}
+		transfer.ErrorMessage = nil
+		if err := model.Save(ctx, &transfer); err != nil {
+			return err
+		}
+
+		res, dlErr := svc.Downloader.Download(dlCtx, downloader.Request{
+			TransferID: transfer.ID,
+			SourceType: downloader.SourceType(transfer.SourceType),
+			Source:     transfer.Source,
+			TargetDir:  transfer.TargetDir,
+		}, func(p downloader.Progress) {
+			current, findErr := model.Find[models.Transfer](ctx, transfer.ID)
+			if findErr != nil || current.Status == models.TransferCancelling || current.Status == models.TransferCancelled {
+				cancel()
+				return
+			}
+
+			if p.Name != "" {
+				transfer.Name = p.Name
+			}
+			if p.InfoHash != "" {
+				hash := p.InfoHash
+				transfer.InfoHash = &hash
+			}
+			if p.Phase == "fetching_metadata" {
+				transfer.Status = models.TransferFetchingMetadata
+			} else {
+				transfer.Status = models.TransferDownloading
+			}
+			transfer.DownloadedBytes = p.DownloadedBytes
+			transfer.TotalBytes = p.TotalBytes
+			transfer.DownloadSpeed = p.DownloadSpeed
+			transfer.Peers = p.Peers
+			if p.TotalBytes > 0 {
+				pct := (float64(p.DownloadedBytes) / float64(p.TotalBytes)) * 100
+				if pct > 100 {
+					pct = 100
+				}
+				transfer.Progress = pct
+			}
+			_ = model.Save(ctx, &transfer)
+		})
+
+		if dlErr != nil {
+			latest, findErr := model.Find[models.Transfer](ctx, transfer.ID)
+			if findErr == nil && (latest.Status == models.TransferCancelling || latest.Status == models.TransferCancelled) {
+				return markCancelled(ctx, &latest)
+			}
+			if errors.Is(dlErr, context.Canceled) {
+				return markCancelled(ctx, &transfer)
+			}
+			return markFailed(ctx, &transfer, dlErr)
+		}
+
+		if res.Name != "" {
+			transfer.Name = res.Name
+		}
+		if res.InfoHash != "" {
+			hash := res.InfoHash
+			transfer.InfoHash = &hash
+		}
+		dest := res.DestinationRel
+		transfer.DestinationPath = &dest
+		transfer.TotalBytes = res.TotalBytes
+		transfer.DownloadedBytes = res.TotalBytes
+		transfer.DownloadSpeed = 0
+		transfer.Peers = 0
+		transfer.Progress = 100
+		if err := model.Save(ctx, &transfer); err != nil {
+			return err
+		}
+
+		// Clean up stored .torrent file once downloaded...
+		if transfer.SourceType == models.SourceTorrent && strings.Contains(transfer.Source, ".magneto-torrents") {
+			_ = os.Remove(transfer.Source)
+		}
+	}
+
+	// Step 2: Threat scan...
+	if err := ScanTransfer(ctx, &transfer); err != nil {
+		return err
+	}
+	if transfer.ScanStatus == models.ScanInfected {
+		transfer.Status = models.TransferQuarantined
+		return model.Save(ctx, &transfer)
+	}
+
+	// Step 3: Auto-extract archives if enabled...
+	if transfer.AutoExtract && transfer.DestinationPath != nil && *transfer.DestinationPath != "" {
+		archivesFound, err := svc.Vault.FindArchives(*transfer.DestinationPath)
+		if err == nil && len(archivesFound) > 0 {
+			transfer.Status = models.TransferExtracting
+			if err := model.Save(ctx, &transfer); err != nil {
+				return err
+			}
+
+			var firstExtracted string
+			for _, archiveRel := range archivesFound {
+				extractedRel, extractErr := svc.Vault.ExtractArchive(ctx, archiveRel)
+				if extractErr != nil {
+					msg := fmt.Sprintf("Downloaded, but extraction of %s failed: %v", path.Base(archiveRel), extractErr)
+					transfer.ErrorMessage = &msg
+					continue
+				}
+				if firstExtracted == "" {
+					firstExtracted = extractedRel
+				}
+			}
+
+			if firstExtracted != "" {
+				transfer.ExtractedPath = &firstExtracted
+			}
+		}
+	}
+
+	now := date.Now(ctx)
+	transfer.Status = models.TransferCompleted
+	transfer.Progress = 100
+	transfer.DownloadSpeed = 0
+	transfer.CompletedAt = &now
+
+	return model.Save(ctx, &transfer)
+}
+
+func ScanTransfer(ctx context.Context, transfer *models.Transfer) error {
+	if transfer.DestinationPath == nil || *transfer.DestinationPath == "" {
+		return nil
+	}
+
+	svc := services.From(ctx)
+	absPath, _, err := svc.Vault.Resolve(*transfer.DestinationPath)
+	if err != nil {
+		return err
+	}
+
+	transfer.Status = models.TransferScanning
+	transfer.ScanStatus = models.ScanScanning
+	if err := model.Save(ctx, transfer); err != nil {
+		return err
+	}
+
+	result, scanErr := svc.Scanner.Scan(ctx, absPath)
+	engine := result.Engine
+	if engine == "" {
+		engine = svc.Scanner.Name()
+	}
+	transfer.ScanEngine = &engine
+
+	if scanErr != nil {
+		summary := scanErr.Error()
+		transfer.ScanStatus = models.ScanFailed
+		transfer.ScanSummary = &summary
+		return model.Save(ctx, transfer)
+	}
+
+	summary := result.Summary
+	transfer.ScanSummary = &summary
+
+	switch result.Status {
+	case scanner.StatusClean:
+		transfer.ScanStatus = models.ScanClean
+	case scanner.StatusInfected:
+		transfer.ScanStatus = models.ScanInfected
+		if len(result.Threats) > 0 && summary == "" {
+			joined := strings.Join(result.Threats, ", ")
+			transfer.ScanSummary = &joined
+		}
+	case scanner.StatusSkipped:
+		transfer.ScanStatus = models.ScanSkipped
+	default:
+		transfer.ScanStatus = models.ScanFailed
+	}
+
+	return model.Save(ctx, transfer)
+}
+
+func ParseSourceMetadata(sourceType, rawSource, fallbackName string) (name string, infoHash *string) {
+	switch sourceType {
+	case models.SourceMagnet:
+		u, err := url.Parse(rawSource)
+		if err == nil {
+			q := u.Query()
+			if dn := strings.TrimSpace(q.Get("dn")); dn != "" {
+				name = dn
+			}
+			for _, xt := range q["xt"] {
+				lower := strings.ToLower(xt)
+				if strings.HasPrefix(lower, "urn:btih:") {
+					h := strings.TrimPrefix(lower, "urn:btih:")
+					if h != "" {
+						infoHash = &h
+						if name == "" {
+							short := h
+							if len(short) > 12 {
+								short = short[:12]
+							}
+							name = "Magnet " + strings.ToUpper(short)
+						}
+					}
+				}
+			}
+		}
+		if name == "" {
+			name = "Magnet Transfer"
+		}
+		return name, infoHash
+
+	case models.SourceURL:
+		u, err := url.Parse(rawSource)
+		if err == nil {
+			base := path.Base(u.Path)
+			if decoded, decErr := url.PathUnescape(base); decErr == nil && decoded != "" && decoded != "." && decoded != "/" {
+				return vault.SanitizeName(decoded), nil
+			}
+			if u.Host != "" {
+				return u.Host, nil
+			}
+		}
+		return "Direct Download", nil
+
+	default:
+		if fallbackName != "" {
+			return strings.TrimSuffix(filepath.Base(fallbackName), ".torrent"), nil
+		}
+		return "File Transfer", nil
+	}
+}
+
+func markFailed(ctx context.Context, transfer *models.Transfer, err error) error {
+	msg := err.Error()
+	transfer.Status = models.TransferFailed
+	transfer.DownloadSpeed = 0
+	transfer.Peers = 0
+	transfer.ErrorMessage = &msg
+
+	return model.Save(ctx, transfer)
+}
+
+func markCancelled(ctx context.Context, transfer *models.Transfer) error {
+	transfer.Status = models.TransferCancelled
+	transfer.DownloadSpeed = 0
+	transfer.Peers = 0
+
+	return model.Save(ctx, transfer)
+}

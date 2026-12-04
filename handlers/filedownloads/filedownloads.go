@@ -1,0 +1,44 @@
+package filedownloads
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"go.laravel.com/web"
+
+	"app/services"
+)
+
+type DownloadQuery struct {
+	Path string `json:"path"`
+}
+
+func Show(r *web.Request) *web.Response {
+	var query DownloadQuery
+	if err := r.QueryInto(&query); err != nil {
+		return web.Fail(err)
+	}
+	if query.Path == "" {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	absPath, norm, err := services.From(r).Vault.Resolve(query.Path)
+	if err != nil || norm == "" {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	info, err := os.Stat(absPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return web.Abort(http.StatusNotFound)
+		}
+		return web.Fail(err)
+	}
+	if info.IsDir() {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	return web.Download(absPath, filepath.Base(absPath))
+}
