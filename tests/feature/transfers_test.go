@@ -73,6 +73,70 @@ func TestTransferValidationRejectsInvalidSource(t *testing.T) {
 	client.ActingAs(&user).
 		Post("/transfers", url.Values{"source": {"file:///etc/passwd"}}).
 		AssertInvalid("source")
+
+	client.ActingAs(&user).
+		Post("/transfers", url.Values{"source": {"magnet:?dn=NoHash"}}).
+		AssertInvalid("source")
+}
+
+type pathAwareScanner struct {
+	infectedSubstring string
+}
+
+func (s pathAwareScanner) Name() string { return "path-av" }
+
+func (s pathAwareScanner) Scan(_ context.Context, absPath string) (scanner.Result, error) {
+	if info, err := os.Stat(absPath); err == nil && info.IsDir() {
+		return scanner.Result{
+			Status:  scanner.StatusInfected,
+			Engine:  "path-av",
+			Summary: "Threat found inside extracted directory",
+			Threats: []string{"Extracted.Malware"},
+		}, nil
+	}
+	return scanner.Result{Status: scanner.StatusClean, Engine: "path-av", Summary: "clean"}, nil
+}
+
+func TestPostExtractionScanQuarantinesInfectedExtractedFiles(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	svc := services.From(client.Context())
+
+	svc.Downloader = fakeDownloader{
+		run: func(_ context.Context, _ downloader.Request) (downloader.Result, error) {
+			root, err := svc.Vault.EnsureRoot()
+			if err != nil {
+				return downloader.Result{}, err
+			}
+			zipPath := filepath.Join(root, "hidden.zip")
+			writeTestZip(t, zipPath, map[string]string{"nested.bin": "payload"})
+			return downloader.Result{
+				Name:           "hidden.zip",
+				DestinationRel: "hidden.zip",
+				TotalBytes:     128,
+			}, nil
+		},
+	}
+	svc.Scanner = pathAwareScanner{}
+
+	transfer := client.Create(factories.Transfer.State(func(_ *factory.Faker, tr *models.Transfer) {
+		tr.UserID = user.ID
+		tr.Status = models.TransferQueued
+		tr.AutoExtract = true
+	}))
+
+	client.Attempt(jobs.ProcessTransfer{TransferID: transfer.ID}).AssertSucceeded()
+
+	updated, err := model.Find[models.Transfer](client.Context(), transfer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != models.TransferQuarantined {
+		t.Fatalf("expected quarantined after extracted dir scan, got %s", updated.Status)
+	}
+	if updated.ScanStatus != models.ScanInfected {
+		t.Fatalf("expected infected scan status, got %s", updated.ScanStatus)
+	}
 }
 
 func TestProcessTransferDownloadsScansAndAutoExtractsArchive(t *testing.T) {

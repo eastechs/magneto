@@ -21,6 +21,9 @@ func Store(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, models.ManageTransfer(&transfer)); err != nil {
 		return web.Fail(err)
 	}
+	if transfer.IsActive() {
+		return web.RedirectRoute("dashboard")
+	}
 
 	transfer.Status = models.TransferQueued
 	transfer.Progress = 0

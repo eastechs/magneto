@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/model"
@@ -49,14 +50,35 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 			return err
 		}
 
+		// Watch for external cancellation even while blocked on metadata fetch or stalled I/O...
+		watchDone := make(chan struct{})
+		go func() {
+			ticker := time.NewTicker(1500 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-watchDone:
+					return
+				case <-dlCtx.Done():
+					return
+				case <-ticker.C:
+					cur, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(ctx)
+					if findErr != nil || len(cur) == 0 || cur[0].Status == models.TransferCancelling || cur[0].Status == models.TransferCancelled {
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+
 		res, dlErr := svc.Downloader.Download(dlCtx, downloader.Request{
 			TransferID: transfer.ID,
 			SourceType: downloader.SourceType(transfer.SourceType),
 			Source:     transfer.Source,
 			TargetDir:  transfer.TargetDir,
 		}, func(p downloader.Progress) {
-			current, findErr := model.Find[models.Transfer](ctx, transfer.ID)
-			if findErr != nil || current.Status == models.TransferCancelling || current.Status == models.TransferCancelled {
+			cur, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(ctx)
+			if findErr != nil || len(cur) == 0 || cur[0].Status == models.TransferCancelling || cur[0].Status == models.TransferCancelled {
 				cancel()
 				return
 			}
@@ -86,11 +108,15 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 			}
 			_ = model.Save(ctx, &transfer)
 		})
+		close(watchDone)
 
 		if dlErr != nil {
-			latest, findErr := model.Find[models.Transfer](ctx, transfer.ID)
-			if findErr == nil && (latest.Status == models.TransferCancelling || latest.Status == models.TransferCancelled) {
-				return markCancelled(ctx, &latest)
+			latest, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(ctx)
+			if findErr == nil && len(latest) == 0 {
+				return nil
+			}
+			if findErr == nil && (latest[0].Status == models.TransferCancelling || latest[0].Status == models.TransferCancelled) {
+				return markCancelled(ctx, &latest[0])
 			}
 			if errors.Is(dlErr, context.Canceled) {
 				return markCancelled(ctx, &transfer)
@@ -122,7 +148,7 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 		}
 	}
 
-	// Step 2: Threat scan...
+	// Step 2: Threat scan downloaded payload...
 	if err := ScanTransfer(ctx, &transfer); err != nil {
 		return err
 	}
@@ -140,7 +166,7 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 				return err
 			}
 
-			var firstExtracted string
+			var extractedDirs []string
 			for _, archiveRel := range archivesFound {
 				extractedRel, extractErr := svc.Vault.ExtractArchive(ctx, archiveRel)
 				if extractErr != nil {
@@ -148,13 +174,25 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 					transfer.ErrorMessage = &msg
 					continue
 				}
-				if firstExtracted == "" {
-					firstExtracted = extractedRel
-				}
+				extractedDirs = append(extractedDirs, extractedRel)
 			}
 
-			if firstExtracted != "" {
+			if len(extractedDirs) > 0 {
+				firstExtracted := extractedDirs[0]
 				transfer.ExtractedPath = &firstExtracted
+
+				// Re-scan extracted files when a real scanner is active so nested/RAR/7z payloads are inspected...
+				if transfer.ScanStatus != models.ScanSkipped {
+					for _, dirRel := range extractedDirs {
+						if err := scanPath(ctx, &transfer, dirRel); err != nil {
+							return err
+						}
+						if transfer.ScanStatus == models.ScanInfected {
+							transfer.Status = models.TransferQuarantined
+							return model.Save(ctx, &transfer)
+						}
+					}
+				}
 			}
 		}
 	}
@@ -172,9 +210,19 @@ func ScanTransfer(ctx context.Context, transfer *models.Transfer) error {
 	if transfer.DestinationPath == nil || *transfer.DestinationPath == "" {
 		return nil
 	}
+	if err := scanPath(ctx, transfer, *transfer.DestinationPath); err != nil {
+		return err
+	}
+	if transfer.ScanStatus != models.ScanInfected && transfer.ExtractedPath != nil && *transfer.ExtractedPath != "" && transfer.ScanStatus != models.ScanSkipped {
+		return scanPath(ctx, transfer, *transfer.ExtractedPath)
+	}
 
+	return nil
+}
+
+func scanPath(ctx context.Context, transfer *models.Transfer, relPath string) error {
 	svc := services.From(ctx)
-	absPath, _, err := svc.Vault.Resolve(*transfer.DestinationPath)
+	absPath, _, err := svc.Vault.Resolve(relPath)
 	if err != nil {
 		return err
 	}

@@ -73,8 +73,29 @@ func (v *Vault) EnsureRoot() (string, error) {
 	if err := os.MkdirAll(absRoot, 0o755); err != nil {
 		return "", fmt.Errorf("create vault root: %w", err)
 	}
+	if realRoot, err := filepath.EvalSymlinks(absRoot); err == nil {
+		return realRoot, nil
+	}
 
 	return absRoot, nil
+}
+
+func (v *Vault) InternalDir(name string) (string, error) {
+	absRoot, err := v.EnsureRoot()
+	if err != nil {
+		return "", err
+	}
+	safe := filepath.Base(strings.TrimSpace(name))
+	if safe == "" || safe == "." || safe == ".." || !strings.HasPrefix(safe, ".magneto") {
+		return "", ErrInvalidPath
+	}
+
+	dir := filepath.Join(absRoot, safe)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create internal directory: %w", err)
+	}
+
+	return dir, nil
 }
 
 func (v *Vault) Resolve(rel string) (string, string, error) {
@@ -83,8 +104,12 @@ func (v *Vault) Resolve(rel string) (string, string, error) {
 		return "", "", err
 	}
 
+	if filepath.IsAbs(rel) {
+		return "", "", ErrInvalidPath
+	}
+
 	norm := NormalizeRel(rel)
-	if strings.HasPrefix(norm, "..") || filepath.IsAbs(rel) {
+	if strings.HasPrefix(norm, "..") || hasReservedSegment(norm) {
 		return "", "", ErrInvalidPath
 	}
 
@@ -93,9 +118,13 @@ func (v *Vault) Resolve(rel string) (string, string, error) {
 		target = filepath.Join(absRoot, filepath.FromSlash(norm))
 	}
 
-	relCheck, err := filepath.Rel(absRoot, target)
-	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+	if !isWithinRoot(absRoot, target) {
 		return "", "", ErrInvalidPath
+	}
+
+	// Ensure existing symlinks along the path cannot escape absRoot...
+	if err := verifyNoSymlinkEscape(absRoot, target); err != nil {
+		return "", "", err
 	}
 
 	return target, norm, nil
@@ -111,6 +140,9 @@ func (v *Vault) Relative(absPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if realTarget, err := filepath.EvalSymlinks(absTarget); err == nil {
+		absTarget = realTarget
+	}
 
 	rel, err := filepath.Rel(absRoot, absTarget)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -120,7 +152,12 @@ func (v *Vault) Relative(absPath string) (string, error) {
 		return "", nil
 	}
 
-	return filepath.ToSlash(rel), nil
+	slashRel := filepath.ToSlash(rel)
+	if hasReservedSegment(slashRel) {
+		return "", ErrInvalidPath
+	}
+
+	return slashRel, nil
 }
 
 func (v *Vault) List(rel string) ([]Entry, error) {
@@ -140,7 +177,10 @@ func (v *Vault) List(rel string) ([]Entry, error) {
 	entries := make([]Entry, 0, len(dirEntries))
 	for _, de := range dirEntries {
 		name := de.Name()
-		if strings.HasPrefix(name, ".magneto") {
+		if isHiddenInternal(name) {
+			continue
+		}
+		if de.Type()&os.ModeSymlink != 0 {
 			continue
 		}
 
@@ -163,9 +203,7 @@ func (v *Vault) List(rel string) ([]Entry, error) {
 		}
 
 		if entry.IsDir {
-			if sub, err := os.ReadDir(filepath.Join(absDir, name)); err == nil {
-				entry.ItemCount = len(sub)
-			}
+			entry.ItemCount = countVisibleItems(filepath.Join(absDir, name))
 			entry.Size = dirSize(filepath.Join(absDir, name))
 		} else {
 			entry.Extension = strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
@@ -257,12 +295,15 @@ func (v *Vault) FindArchives(rel string) ([]string, error) {
 		return nil, err
 	}
 
-	info, err := os.Stat(absPath)
+	info, err := os.Lstat(absPath)
 	if err != nil {
 		return nil, err
 	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, ErrInvalidPath
+	}
 	if !info.IsDir() {
-		if IsArchive(info.Name()) {
+		if !isHiddenInternal(info.Name()) && IsArchive(info.Name()) {
 			return []string{norm}, nil
 		}
 		return nil, nil
@@ -273,10 +314,13 @@ func (v *Vault) FindArchives(rel string) ([]string, error) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() {
-			if strings.HasPrefix(d.Name(), ".magneto") {
+		if isHiddenInternal(d.Name()) {
+			if d.IsDir() {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if d.IsDir() || d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if IsArchive(d.Name()) {
@@ -297,12 +341,15 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 		return "", err
 	}
 
-	info, err := os.Stat(absArchive)
+	info, err := os.Lstat(absArchive)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", ErrNotFound
 		}
 		return "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", ErrInvalidPath
 	}
 	if info.IsDir() || !IsArchive(info.Name()) {
 		return "", ErrUnsupportedArchive
@@ -349,22 +396,31 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 				return ErrArchiveLimit
 			}
 
-			cleanName := filepath.Clean(filepath.FromSlash(f.NameInArchive))
-			if cleanName == "." || cleanName == "" {
+			// Normalize Windows backslashes before cleaning so traversal is caught on Linux too...
+			rawName := strings.ReplaceAll(f.NameInArchive, "\\", "/")
+			if strings.HasPrefix(rawName, "/") {
+				return fmt.Errorf("%w: %s", ErrInvalidPath, f.NameInArchive)
+			}
+			cleanSlash := path.Clean(rawName)
+			if cleanSlash == "." || cleanSlash == "" {
 				return nil
 			}
-			if filepath.IsAbs(cleanName) || cleanName == ".." || strings.HasPrefix(cleanName, ".."+string(filepath.Separator)) {
+			if cleanSlash == ".." || strings.HasPrefix(cleanSlash, "../") || hasReservedSegment(cleanSlash) {
 				return fmt.Errorf("%w: %s", ErrInvalidPath, f.NameInArchive)
 			}
 
-			// Skip symlinks and special device nodes for safety...
-			if f.Mode()&os.ModeSymlink != 0 {
+			cleanName := filepath.FromSlash(cleanSlash)
+			if filepath.IsAbs(cleanName) {
+				return fmt.Errorf("%w: %s", ErrInvalidPath, f.NameInArchive)
+			}
+
+			// Skip symlinks and non-regular special device/FIFO nodes for safety...
+			if f.Mode()&os.ModeSymlink != 0 || (!f.IsDir() && !f.Mode().IsRegular()) {
 				return nil
 			}
 
 			targetPath := filepath.Join(absDest, cleanName)
-			relCheck, relErr := filepath.Rel(absDest, targetPath)
-			if relErr != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+			if !isWithinRoot(absDest, targetPath) {
 				return fmt.Errorf("%w: %s", ErrInvalidPath, f.NameInArchive)
 			}
 
@@ -418,11 +474,8 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 		}
 		defer rc.Close()
 
-		outName := stripArchiveExt(info.Name())
-		if outName == "" {
-			outName = "extracted"
-		}
-		dstPath := filepath.Join(absDest, filepath.Base(outName))
+		outName := SanitizeName(stripArchiveExt(info.Name()))
+		dstPath := filepath.Join(absDest, outName)
 		dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 		if err != nil {
 			_ = os.RemoveAll(absDest)
@@ -465,12 +518,15 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 		if err != nil {
 			return err
 		}
-		info, err := os.Stat(abs)
+		info, err := os.Lstat(abs)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return ErrNotFound
 			}
 			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return ErrInvalidPath
 		}
 		items = append(items, resolvedItem{abs: abs, norm: norm, info: info})
 	}
@@ -479,6 +535,19 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 	defer zw.Close()
 
 	singleDir := len(items) == 1 && items[0].info.IsDir()
+	seen := make(map[string]int)
+
+	uniqueZipName := func(candidate string) string {
+		if count, exists := seen[candidate]; !exists {
+			seen[candidate] = 1
+			return candidate
+		} else {
+			seen[candidate] = count + 1
+			ext := path.Ext(candidate)
+			stem := strings.TrimSuffix(candidate, ext)
+			return fmt.Sprintf("%s (%d)%s", stem, count+1, ext)
+		}
+	}
 
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
@@ -486,7 +555,11 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 		}
 
 		if !item.info.IsDir() {
-			if err := writeZipFile(zw, item.abs, filepath.Base(item.abs), item.info); err != nil {
+			if isHiddenInternal(filepath.Base(item.abs)) {
+				continue
+			}
+			zipName := uniqueZipName(filepath.Base(item.abs))
+			if err := writeZipFile(zw, item.abs, zipName, item.info); err != nil {
 				return err
 			}
 			continue
@@ -504,16 +577,13 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if strings.HasPrefix(d.Name(), ".magneto") {
+			if isHiddenInternal(d.Name()) {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if d.IsDir() {
-				return nil
-			}
-			if d.Type()&os.ModeSymlink != 0 {
+			if d.IsDir() || d.Type()&os.ModeSymlink != 0 {
 				return nil
 			}
 
@@ -531,7 +601,7 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 				return err
 			}
 
-			return writeZipFile(zw, p, zipPath, info)
+			return writeZipFile(zw, p, uniqueZipName(zipPath), info)
 		})
 		if err != nil {
 			return err
@@ -606,7 +676,7 @@ func SanitizeName(name string) string {
 	name = strings.ReplaceAll(name, "\\", "_")
 	name = strings.ReplaceAll(name, "\x00", "")
 	name = strings.Trim(name, ". ")
-	if name == "" {
+	if name == "" || strings.HasPrefix(name, ".magneto") {
 		return "download"
 	}
 	if len(name) > 180 {
@@ -614,6 +684,51 @@ func SanitizeName(name string) string {
 	}
 
 	return name
+}
+
+func isHiddenInternal(name string) bool {
+	return strings.HasPrefix(name, ".magneto") || strings.HasSuffix(name, ".magneto.part")
+}
+
+func hasReservedSegment(slashPath string) bool {
+	if slashPath == "" {
+		return false
+	}
+	for _, seg := range strings.Split(slashPath, "/") {
+		if isHiddenInternal(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+func isWithinRoot(absRoot, target string) bool {
+	rel, err := filepath.Rel(absRoot, target)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func verifyNoSymlinkEscape(absRoot, target string) error {
+	curr := target
+	for {
+		if _, err := os.Lstat(curr); err == nil {
+			realPath, err := filepath.EvalSymlinks(curr)
+			if err != nil {
+				return ErrInvalidPath
+			}
+			if !isWithinRoot(absRoot, realPath) {
+				return ErrInvalidPath
+			}
+			return nil
+		}
+		parent := filepath.Dir(curr)
+		if parent == curr || !isWithinRoot(absRoot, parent) {
+			return nil
+		}
+		curr = parent
+	}
 }
 
 func stripArchiveExt(name string) string {
@@ -673,10 +788,33 @@ func isPreCompressed(name string) bool {
 	}
 }
 
+func countVisibleItems(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, entry := range entries {
+		if !isHiddenInternal(entry.Name()) && entry.Type()&os.ModeSymlink == 0 {
+			count++
+		}
+	}
+	return count
+}
+
 func dirSize(root string) int64 {
 	var total int64
 	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
+			return nil
+		}
+		if isHiddenInternal(d.Name()) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() || d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if info, err := d.Info(); err == nil {

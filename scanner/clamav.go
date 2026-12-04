@@ -181,6 +181,8 @@ func (c *ClamAV) scanFile(ctx context.Context, absFile string) (string, error) {
 		trimmed := strings.TrimPrefix(reply, "stream:")
 		trimmed = strings.TrimSuffix(strings.TrimSpace(trimmed), "FOUND")
 		return strings.TrimSpace(trimmed), nil
+	case strings.Contains(strings.ToLower(reply), "size limit exceeded"):
+		return "", fmt.Errorf("file exceeds clamd StreamMaxLength (raise StreamMaxLength in /etc/clamav/clamd.conf)")
 	default:
 		return "", fmt.Errorf("unexpected clamd response: %q", reply)
 	}

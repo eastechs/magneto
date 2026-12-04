@@ -14,10 +14,38 @@ import (
 func TestResolveRejectsTraversal(t *testing.T) {
 	v := vault.New(t.TempDir())
 
-	for _, bad := range []string{"../etc/passwd", "/etc/passwd", "foo/../../bar"} {
+	for _, bad := range []string{
+		"../etc/passwd",
+		"/etc/passwd",
+		"foo/../../bar",
+		".magneto-torrents",
+		".magneto-torrents/upload.torrent",
+		"docs/.magneto-secret.part",
+	} {
 		if _, _, err := v.Resolve(bad); err == nil {
 			t.Errorf("expected error for %q, got nil", bad)
 		}
+	}
+}
+
+func TestResolveRejectsSymlinkEscape(t *testing.T) {
+	v := vault.New(t.TempDir())
+	root, err := v.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	outside := t.TempDir()
+	secretFile := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secretFile, []byte("top secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secretFile, filepath.Join(root, "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := v.Resolve("escape.txt"); err == nil {
+		t.Fatal("expected symlink escaping vault root to be rejected")
 	}
 }
 
@@ -73,13 +101,61 @@ func TestExtractArchiveBlocksZipSlip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	archivePath := filepath.Join(root, "evil.zip")
-	createZip(t, archivePath, map[string]string{
-		"../../escape.txt": "nope",
-	})
+	for name, entry := range map[string]string{
+		"unix-slip.zip":    "../../escape.txt",
+		"windows-slip.zip": `..\..\escape.txt`,
+		"reserved.zip":     ".magneto-torrents/bad.txt",
+	} {
+		archivePath := filepath.Join(root, name)
+		createZip(t, archivePath, map[string]string{entry: "nope"})
+		if _, err := v.ExtractArchive(context.Background(), name); err == nil {
+			t.Fatalf("expected %s (%q) to be rejected", name, entry)
+		}
+	}
+}
 
-	if _, err := v.ExtractArchive(context.Background(), "evil.zip"); err == nil {
-		t.Fatal("expected zip-slip archive to be rejected")
+func TestStreamZipDeduplicatesNamesAndSkipsPartFiles(t *testing.T) {
+	v := vault.New(t.TempDir())
+	root, err := v.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", "same.txt"), []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "b", "same.txt"), []byte("two"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", ".magneto-temp.part"), []byte("partial"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	if err := v.StreamZip(context.Background(), []string{"a/same.txt", "b/same.txt"}, &buf); err != nil {
+		t.Fatalf("StreamZip failed: %v", err)
+	}
+
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatalf("invalid zip: %v", err)
+	}
+	if len(zr.File) != 2 || zr.File[0].Name == zr.File[1].Name {
+		t.Fatalf("expected 2 distinct zip entry names, got %+v", zr.File)
+	}
+
+	entries, err := v.List("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name != "same.txt" {
+		t.Fatalf("expected .magneto-temp.part to be hidden from List, got %+v", entries)
 	}
 }
 

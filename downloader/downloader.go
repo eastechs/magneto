@@ -165,30 +165,48 @@ func (e *MagnetoEngine) downloadTorrent(ctx context.Context, req Request, onProg
 	}
 	spec.Storage = storage.NewFile(absDestDir)
 
-	t, _, err := client.AddTorrentSpec(spec)
+	t, isNew, err := client.AddTorrentSpec(spec)
 	if err != nil {
 		return Result{}, fmt.Errorf("add torrent: %w", err)
 	}
-	if !e.allowSeeding {
+	if isNew && !e.allowSeeding {
 		defer t.Drop()
 	}
 
 	infoHash := t.InfoHash().HexString()
-	if onProgress != nil {
+	reportMetadata := func() {
+		if onProgress == nil {
+			return
+		}
+		stats := t.Stats()
 		onProgress(Progress{
 			Name:     t.Name(),
 			InfoHash: infoHash,
 			Phase:    "fetching_metadata",
+			Peers:    stats.ActivePeers,
 		})
 	}
 
-	select {
-	case <-t.GotInfo():
-	case <-ctx.Done():
-		t.Drop()
-		return Result{}, ctx.Err()
+	reportMetadata()
+
+	metaTicker := time.NewTicker(2 * time.Second)
+	for {
+		select {
+		case <-t.GotInfo():
+			metaTicker.Stop()
+			goto gotInfo
+		case <-ctx.Done():
+			metaTicker.Stop()
+			if isNew {
+				t.Drop()
+			}
+			return Result{}, ctx.Err()
+		case <-metaTicker.C:
+			reportMetadata()
+		}
 	}
 
+gotInfo:
 	t.DownloadAll()
 
 	ticker := time.NewTicker(1 * time.Second)
@@ -228,7 +246,9 @@ func (e *MagnetoEngine) downloadTorrent(ctx context.Context, req Request, onProg
 	for t.BytesMissing() > 0 {
 		select {
 		case <-ctx.Done():
-			t.Drop()
+			if isNew {
+				t.Drop()
+			}
 			return Result{}, ctx.Err()
 		case <-ticker.C:
 			report()
@@ -237,11 +257,25 @@ func (e *MagnetoEngine) downloadTorrent(ctx context.Context, req Request, onProg
 
 	report()
 
-	name := vault.SanitizeName(t.Name())
-	absOutput := filepath.Join(absDestDir, t.Name())
+	rawName := t.Name()
+	if info := t.Info(); info != nil && info.BestName() != "" {
+		rawName = info.BestName()
+	}
+	name := vault.SanitizeName(rawName)
+
+	absOutput := filepath.Join(absDestDir, filepath.FromSlash(rawName))
+	if _, statErr := os.Stat(absOutput); statErr != nil {
+		if files := t.Files(); len(files) > 0 {
+			firstPath := filepath.Join(absDestDir, filepath.FromSlash(files[0].Path()))
+			if _, err := os.Stat(firstPath); err == nil {
+				absOutput = firstPath
+			}
+		}
+	}
+
 	destRel, err := e.vault.Relative(absOutput)
-	if err != nil {
-		destRel = destDirRel
+	if err != nil || destRel == "" {
+		return Result{}, fmt.Errorf("resolve torrent output path: %w", err)
 	}
 
 	return Result{
@@ -299,7 +333,7 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 	}
 
 	absTarget := uniqueFilePath(absDestDir, filename)
-	tmpPath := absTarget + ".magneto.part"
+	tmpPath := filepath.Join(absDestDir, ".magneto-"+filepath.Base(absTarget)+".part")
 
 	out, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {

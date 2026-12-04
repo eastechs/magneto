@@ -132,6 +132,9 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
                                         form.setData('source', e.target.value);
                                         if (e.target.value.trim() !== '' && form.data.file) {
                                             form.setData('file', null);
+                                            if (fileInputRef.current) {
+                                                fileInputRef.current.value = '';
+                                            }
                                         }
                                     }}
                                     placeholder="Paste a magnet:?xt=urn:btih:... link or https:// direct file URL"
@@ -146,7 +149,11 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
                                 className="sm:shrink-0"
                             >
                                 <Plus className="h-4 w-4" />
-                                {form.processing ? 'Adding...' : 'Add Transfer'}
+                                {form.processing
+                                    ? form.progress?.percentage
+                                        ? `Uploading ${form.progress.percentage}%...`
+                                        : 'Adding...'
+                                    : 'Add Transfer'}
                             </Button>
                         </div>
 
@@ -360,6 +367,29 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
                                                 </Button>
                                             )}
 
+                                            {transfer.status === 'quarantined' && (
+                                                <>
+                                                    <Button
+                                                        type="button"
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        onClick={() => handleRescan(transfer)}
+                                                    >
+                                                        <ShieldCheck className="h-3.5 w-3.5" />
+                                                        Re-scan
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="danger"
+                                                        size="sm"
+                                                        onClick={() => handleDelete(transfer, true)}
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                        Delete + Files
+                                                    </Button>
+                                                </>
+                                            )}
+
                                             {active ? (
                                                 <Button
                                                     type="button"
@@ -370,17 +400,17 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
                                                     <XCircle className="h-3.5 w-3.5" />
                                                     Cancel
                                                 </Button>
-                                            ) : (
+                                            ) : transfer.status !== 'quarantined' ? (
                                                 <Button
                                                     type="button"
                                                     variant="ghost"
                                                     size="sm"
-                                                    title="Remove transfer record"
+                                                    title="Remove from transfer history (keeps files)"
                                                     onClick={() => handleDelete(transfer, false)}
                                                 >
                                                     <Trash2 className="h-3.5 w-3.5 text-zinc-400" />
                                                 </Button>
-                                            )}
+                                            ) : null}
                                         </div>
                                     </div>
 

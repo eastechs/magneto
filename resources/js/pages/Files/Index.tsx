@@ -1,5 +1,6 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
+    AlertTriangle,
     Archive,
     ChevronRight,
     Download,
@@ -14,7 +15,7 @@ import {
     PackageOpen,
     Trash2,
 } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Button, Card, FieldError, TextInput } from '../../components/ui';
 import AppLayout from '../../layouts/AppLayout';
 import { type Breadcrumb, type DiskStats, type VaultEntry, formatBytes } from '../../types/magneto';
@@ -31,11 +32,19 @@ type Props = {
 export default function Index({ currentPath, breadcrumbs, entries, storage, scannerEngine }: Props) {
     const [selected, setSelected] = useState<string[]>([]);
     const [showNewFolder, setShowNewFolder] = useState(false);
+    const [extractingPath, setExtractingPath] = useState<string | null>(null);
+    const pageErrors = usePage<{ errors?: Record<string, string> }>().props.errors;
 
     const folderForm = useForm({
         parent: currentPath,
         name: '',
     });
+
+    useEffect(() => {
+        setSelected([]);
+        setShowNewFolder(false);
+        folderForm.setData('parent', currentPath);
+    }, [currentPath]);
 
     function toggleSelect(path: string) {
         setSelected((prev) => (prev.includes(path) ? prev.filter((item) => item !== path) : [...prev, path]));
@@ -51,7 +60,7 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
 
     function handleCreateFolder(e: FormEvent) {
         e.preventDefault();
-        folderForm.setData('parent', currentPath);
+        folderForm.transform((data) => ({ ...data, parent: currentPath }));
         folderForm.post('/folders', {
             preserveScroll: true,
             onSuccess: () => {
@@ -62,7 +71,18 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
     }
 
     function handleExtract(entry: VaultEntry) {
-        router.post('/files/extract', { path: entry.path }, { preserveScroll: true });
+        if (extractingPath) {
+            return;
+        }
+        setExtractingPath(entry.path);
+        router.post(
+            '/files/extract',
+            { path: entry.path },
+            {
+                preserveScroll: true,
+                onFinish: () => setExtractingPath(null),
+            },
+        );
     }
 
     function handleDelete(entry: VaultEntry) {
@@ -138,6 +158,16 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                         )}
                     </div>
                 </div>
+
+                {pageErrors?.path && (
+                    <div
+                        role="alert"
+                        className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200"
+                    >
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
+                        <span>{pageErrors.path}</span>
+                    </div>
+                )}
 
                 {showNewFolder && (
                     <Card className="p-4">
@@ -299,10 +329,13 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                                                                         type="button"
                                                                         variant="secondary"
                                                                         size="sm"
+                                                                        disabled={extractingPath !== null}
                                                                         onClick={() => handleExtract(entry)}
                                                                     >
                                                                         <PackageOpen className="h-3.5 w-3.5 text-purple-300" />
-                                                                        Extract
+                                                                        {extractingPath === entry.path
+                                                                            ? 'Extracting...'
+                                                                            : 'Extract'}
                                                                     </Button>
                                                                 )}
                                                                 <a

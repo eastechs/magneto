@@ -29,14 +29,14 @@ func Show(r *web.Request) *web.Response {
 		return web.Abort(http.StatusBadRequest)
 	}
 
-	info, err := os.Stat(absPath)
+	info, err := os.Lstat(absPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return web.Abort(http.StatusNotFound)
 		}
 		return web.Fail(err)
 	}
-	if info.IsDir() {
+	if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return web.Abort(http.StatusBadRequest)
 	}
 

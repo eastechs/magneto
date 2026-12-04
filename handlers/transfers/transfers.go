@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/anacrolix/torrent/metainfo"
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -64,7 +65,7 @@ func Store(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 
 	targetDir := vault.NormalizeRel(form.TargetDir)
-	if strings.HasPrefix(targetDir, "..") {
+	if _, _, resolveErr := svc.Vault.Resolve(targetDir); resolveErr != nil {
 		return web.Invalid("target_dir", "Target directory must stay inside Magneto storage.")
 	}
 
@@ -91,12 +92,13 @@ func Store(r *web.Request) *web.Response {
 		ext := strings.ToLower(filepath.Ext(form.File.Name))
 		if ext == ".torrent" {
 			sourceType = models.SourceTorrent
-			savedPath, saveErr := saveUploadedTorrent(svc.Vault, form.File)
+			savedPath, torrentName, torrentHash, saveErr := saveUploadedTorrent(svc.Vault, form.File)
 			if saveErr != nil {
-				return web.Fail(saveErr)
+				return web.Invalid("source", fmt.Sprintf("Invalid .torrent file: %v", saveErr))
 			}
 			storedSrc = savedPath
-			displayName, infoHash = actions.ParseSourceMetadata(sourceType, savedPath, form.File.Name)
+			displayName = torrentName
+			infoHash = torrentHash
 		} else {
 			sourceType = models.SourceUpload
 			relPath, size, saveErr := saveUploadedFile(svc.Vault, targetDir, form.File)
@@ -112,6 +114,9 @@ func Store(r *web.Request) *web.Response {
 		sourceType = models.SourceMagnet
 		storedSrc = rawSource
 		displayName, infoHash = actions.ParseSourceMetadata(sourceType, rawSource, "")
+		if infoHash == nil {
+			return web.Invalid("source", "Magnet link is missing a valid btih info hash.")
+		}
 	} else {
 		parsed, parseErr := url.Parse(rawSource)
 		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
@@ -170,6 +175,10 @@ func Destroy(r *web.Request) *web.Response {
 		return web.RedirectRoute("dashboard")
 	}
 
+	if transfer.SourceType == models.SourceTorrent && strings.Contains(transfer.Source, ".magneto-torrents") {
+		_ = os.Remove(transfer.Source)
+	}
+
 	if opts.DeleteFiles {
 		svc := services.From(r)
 		if transfer.DestinationPath != nil && *transfer.DestinationPath != "" {
@@ -184,35 +193,54 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	inertia.Flash(r, "toast", fmt.Sprintf("Removed %q.", transfer.Name))
+	if opts.DeleteFiles {
+		inertia.Flash(r, "toast", fmt.Sprintf("Deleted %q and its files.", transfer.Name))
+	} else {
+		inertia.Flash(r, "toast", fmt.Sprintf("Removed %q.", transfer.Name))
+	}
 
 	return web.RedirectRoute("dashboard")
 }
 
-func saveUploadedTorrent(v *vault.Vault, upload *web.Upload) (string, error) {
-	dir, err := v.EnsureDir(".magneto-torrents")
-	if err != nil {
-		return "", err
-	}
-
+func saveUploadedTorrent(v *vault.Vault, upload *web.Upload) (savedPath string, displayName string, infoHash *string, err error) {
 	src, err := upload.Open()
 	if err != nil {
-		return "", err
+		return "", "", nil, err
 	}
 	defer src.Close()
 
+	mi, err := metainfo.Load(src)
+	if err != nil {
+		return "", "", nil, err
+	}
+	info, err := mi.UnmarshalInfo()
+	if err != nil {
+		return "", "", nil, err
+	}
+
+	dir, err := v.InternalDir(".magneto-torrents")
+	if err != nil {
+		return "", "", nil, err
+	}
+
 	dst, err := os.CreateTemp(dir, "upload-*.torrent")
 	if err != nil {
-		return "", err
+		return "", "", nil, err
 	}
 	defer dst.Close()
 
-	if _, err := io.Copy(dst, src); err != nil {
+	if err := mi.Write(dst); err != nil {
 		_ = os.Remove(dst.Name())
-		return "", err
+		return "", "", nil, err
 	}
 
-	return dst.Name(), nil
+	name := strings.TrimSpace(info.BestName())
+	if name == "" {
+		name = strings.TrimSuffix(filepath.Base(upload.Name), ".torrent")
+	}
+	hash := mi.HashInfoBytes().HexString()
+
+	return dst.Name(), name, &hash, nil
 }
 
 func saveUploadedFile(v *vault.Vault, targetDir string, upload *web.Upload) (string, int64, error) {
