@@ -27,8 +27,9 @@ type Scanner interface {
 }
 
 type Config struct {
-	Driver        string
-	ClamAVAddress string
+	Driver           string
+	ClamAVAddress    string
+	VirusTotalAPIKey string
 }
 
 func New(cfg Config) Scanner {
@@ -37,9 +38,70 @@ func New(cfg Config) Scanner {
 		return Noop{}
 	case "clamav", "clamd":
 		return NewClamAV(cfg.ClamAVAddress)
+	case "virustotal", "vt":
+		return NewVirusTotal(cfg.VirusTotalAPIKey)
+	case "hybrid":
+		return Multi{scanners: []Scanner{
+			NewVirusTotal(cfg.VirusTotalAPIKey),
+			NewClamAV(cfg.ClamAVAddress),
+		}}
 	default:
 		return Noop{configuredDriver: cfg.Driver}
 	}
+}
+
+type Multi struct {
+	scanners []Scanner
+}
+
+func (m Multi) Name() string {
+	names := make([]string, 0, len(m.scanners))
+	for _, s := range m.scanners {
+		names = append(names, s.Name())
+	}
+	return strings.Join(names, "+")
+}
+
+func (m Multi) Scan(ctx context.Context, absPath string) (Result, error) {
+	var summaries []string
+	var allThreats []string
+	anyClean := false
+
+	for _, s := range m.scanners {
+		res, err := s.Scan(ctx, absPath)
+		if err != nil {
+			return Result{Status: StatusFailed, Engine: s.Name(), Summary: err.Error()}, err
+		}
+		if res.Summary != "" {
+			summaries = append(summaries, "["+s.Name()+"] "+res.Summary)
+		}
+		if res.Status == StatusInfected {
+			allThreats = append(allThreats, res.Threats...)
+		}
+		if res.Status == StatusClean {
+			anyClean = true
+		}
+	}
+
+	if len(allThreats) > 0 {
+		return Result{
+			Status:  StatusInfected,
+			Engine:  m.Name(),
+			Summary: strings.Join(summaries, " | "),
+			Threats: allThreats,
+		}, nil
+	}
+
+	status := StatusSkipped
+	if anyClean {
+		status = StatusClean
+	}
+
+	return Result{
+		Status:  status,
+		Engine:  m.Name(),
+		Summary: strings.Join(summaries, " | "),
+	}, nil
 }
 
 type Noop struct {
@@ -55,7 +117,7 @@ func (n Noop) Name() string {
 }
 
 func (n Noop) Scan(_ context.Context, _ string) (Result, error) {
-	summary := "No threat scanner configured. Set MAGNETO_SCANNER_DRIVER=clamav (or wire another scanner.Scanner) to enable scanning."
+	summary := "No threat scanner configured. Set MAGNETO_SCANNER_DRIVER to clamav, virustotal, or hybrid."
 	if n.configuredDriver != "" {
 		summary = "Scanner driver \"" + n.configuredDriver + "\" is not wired yet; scan skipped."
 	}

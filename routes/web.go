@@ -5,16 +5,25 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/apitokens"
 	"app/handlers/filebundles"
 	"app/handlers/filedownloads"
 	"app/handlers/fileextractions"
+	"app/handlers/filemoves"
+	"app/handlers/filepreviews"
 	"app/handlers/files"
+	"app/handlers/fileshares"
 	"app/handlers/folders"
+	"app/handlers/passwords"
 	"app/handlers/registrations"
 	"app/handlers/sessions"
+	"app/handlers/settings"
+	"app/handlers/torrentinspections"
+	"app/handlers/transfercleanups"
 	"app/handlers/transferretries"
 	"app/handlers/transfers"
 	"app/handlers/transferscans"
@@ -23,10 +32,15 @@ import (
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", func(r *web.Request) *web.Response {
 		if auth.Check(r) {
-			return web.RedirectRoute("dashboard")
+			return web.RedirectRoute("files.index")
 		}
 		return web.RedirectRoute("login")
 	}).Name("home")
+
+	// Public signed download endpoint (temporary expiring share links)...
+	route.Middleware(middleware.ValidateSignature{}).
+		Get("/shared/download", fileshares.Show).
+		Name("files.shared")
 
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
 		route.Get("/login", sessions.Create).Name("login")
@@ -42,17 +56,33 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/transfers", transfers.Store).
 			Limits(web.Limits{Uploads: 512 << 20}).
 			Name("transfers.store")
+		route.Post("/transfers/clear-completed", transfercleanups.Store).Name("transfers.clear")
 		route.Delete("/transfers/{transfer}", transfers.Destroy).Name("transfers.destroy")
 		route.Post("/transfers/{transfer}/retry", transferretries.Store).Name("transfers.retry")
 		route.Post("/transfers/{transfer}/scan", transferscans.Store).Name("transfers.scan")
 
+		route.Post("/torrents/inspect", torrentinspections.Store).
+			Limits(web.Limits{Uploads: 32 << 20}).
+			Name("torrents.inspect")
+
 		route.Get("/files", files.Index).Name("files.index")
 		route.Delete("/files", files.Destroy).Name("files.destroy")
 		route.Post("/folders", folders.Store).Name("folders.store")
+		route.Post("/files/rename", filemoves.Rename).Name("files.rename")
+		route.Post("/files/move", filemoves.Move).Name("files.move")
 		route.Get("/files/download", filedownloads.Show).Name("files.download")
+		route.Get("/files/preview", filepreviews.Show).Name("files.preview")
+		route.Post("/files/share", fileshares.Store).Name("files.share")
 		route.Get("/files/zip", filebundles.Show).Name("files.zip")
 		route.Post("/files/zip", filebundles.Store).Name("files.zip.selection")
 		route.Post("/files/extract", fileextractions.Store).Name("files.extract")
+
+		route.Get("/settings", settings.Show).Name("settings.show")
+		route.Put("/settings/profile", settings.Update).Name("settings.profile")
+		route.Put("/settings/password", passwords.Update).Name("settings.password")
+		route.Post("/settings/logout-others", passwords.LogoutOthers).Name("settings.logout-others")
+		route.Post("/settings/api-token", apitokens.Store).Name("settings.api-token.store")
+		route.Delete("/settings/api-token", apitokens.Destroy).Name("settings.api-token.destroy")
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

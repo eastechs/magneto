@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"context"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -8,6 +10,7 @@ import (
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
+	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/commands"
@@ -20,6 +23,7 @@ import (
 	"app/resources"
 	"app/routes"
 	"app/services"
+	"app/vault"
 )
 
 func Options() laravel.Options {
@@ -65,9 +69,38 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
-	return inertia.Props{
+	user := models.CurrentUser(r)
+	svc := services.From(r)
+
+	props := inertia.Props{
 		"name":      config.From(r).App.Name,
-		"auth.user": models.CurrentUser(r),
+		"auth.user": user,
 		"status":    r.Session().Get("status"),
-	}, nil
+	}
+
+	if user != nil {
+		props["scannerEngine"] = svc.Scanner.Name()
+		props["autoExtractDefault"] = svc.AutoExtractDefault
+		props["storage"] = inertia.Lazy(func(context.Context) (vault.DiskStats, error) {
+			return svc.Vault.Stats()
+		})
+		props["vaultFolders"] = inertia.Lazy(func(context.Context) ([]string, error) {
+			return svc.Vault.ListFolders()
+		})
+		props["activeTransfersCount"] = inertia.Lazy(func(ctx context.Context) (int, error) {
+			all, err := model.Query[models.Transfer]().WhereEq("user_id", user.ID).Get(ctx)
+			if err != nil {
+				return 0, err
+			}
+			active := 0
+			for _, t := range all {
+				if t.IsActive() {
+					active++
+				}
+			}
+			return active, nil
+		})
+	}
+
+	return props, nil
 }

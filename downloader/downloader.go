@@ -18,6 +18,7 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
+	"golang.org/x/time/rate"
 
 	"app/vault"
 )
@@ -31,10 +32,17 @@ const (
 )
 
 type Request struct {
-	TransferID int64
-	SourceType SourceType
-	Source     string
-	TargetDir  string
+	TransferID    int64
+	SourceType    SourceType
+	Source        string
+	TargetDir     string
+	SelectedFiles []string
+}
+
+type TorrentFile struct {
+	Path     string `json:"path"`
+	Length   int64  `json:"length"`
+	Selected bool   `json:"selected"`
 }
 
 type Progress struct {
@@ -52,6 +60,7 @@ type Result struct {
 	InfoHash       string
 	DestinationRel string
 	TotalBytes     int64
+	Files          []TorrentFile
 }
 
 type Engine interface {
@@ -59,16 +68,18 @@ type Engine interface {
 }
 
 type Config struct {
-	Vault        *vault.Vault
-	TorrentPort  int
-	AllowSeeding bool
+	Vault             *vault.Vault
+	TorrentPort       int
+	AllowSeeding      bool
+	DownloadLimitKBps int
 }
 
 type MagnetoEngine struct {
-	vault        *vault.Vault
-	torrentPort  int
-	allowSeeding bool
-	httpClient   *http.Client
+	vault             *vault.Vault
+	torrentPort       int
+	allowSeeding      bool
+	downloadLimitKBps int
+	httpClient        *http.Client
 
 	mu     sync.Mutex
 	client *torrent.Client
@@ -76,9 +87,10 @@ type MagnetoEngine struct {
 
 func New(cfg Config) *MagnetoEngine {
 	return &MagnetoEngine{
-		vault:        cfg.Vault,
-		torrentPort:  cfg.TorrentPort,
-		allowSeeding: cfg.AllowSeeding,
+		vault:             cfg.Vault,
+		torrentPort:       cfg.TorrentPort,
+		allowSeeding:      cfg.AllowSeeding,
+		downloadLimitKBps: cfg.DownloadLimitKBps,
 		httpClient: &http.Client{
 			Timeout: 0, // Stream large files without a short total timeout...
 			Transport: &http.Transport{
@@ -131,6 +143,10 @@ func (e *MagnetoEngine) torrentClient() (*torrent.Client, error) {
 	cfg.NoDHT = false
 	cfg.DisablePEX = false
 	cfg.AcceptPeerConnections = true
+	if e.downloadLimitKBps > 0 {
+		bytesPerSec := e.downloadLimitKBps * 1024
+		cfg.DownloadRateLimiter = rate.NewLimiter(rate.Limit(bytesPerSec), max(bytesPerSec, 256*1024))
+	}
 
 	client, err := torrent.NewClient(cfg)
 	if err != nil {
@@ -207,7 +223,66 @@ func (e *MagnetoEngine) downloadTorrent(ctx context.Context, req Request, onProg
 	}
 
 gotInfo:
-	t.DownloadAll()
+	selectedSet := make(map[string]struct{}, len(req.SelectedFiles))
+	for _, f := range req.SelectedFiles {
+		selectedSet[strings.TrimSpace(f)] = struct{}{}
+	}
+
+	var torrentFiles []TorrentFile
+	var targetFiles []*torrent.File
+	var targetTotal int64
+
+	if len(selectedSet) > 0 {
+		for _, f := range t.Files() {
+			dp := f.DisplayPath()
+			_, wanted := selectedSet[dp]
+			if !wanted {
+				_, wanted = selectedSet[f.Path()]
+			}
+			torrentFiles = append(torrentFiles, TorrentFile{
+				Path:     dp,
+				Length:   f.Length(),
+				Selected: wanted,
+			})
+			if wanted {
+				f.Download()
+				targetFiles = append(targetFiles, f)
+				targetTotal += f.Length()
+			} else {
+				f.SetPriority(torrent.PiecePriorityNone)
+			}
+		}
+	}
+
+	if len(targetFiles) == 0 {
+		t.DownloadAll()
+		targetTotal = t.Length()
+		for _, f := range t.Files() {
+			torrentFiles = append(torrentFiles, TorrentFile{
+				Path:     f.DisplayPath(),
+				Length:   f.Length(),
+				Selected: true,
+			})
+		}
+	}
+
+	completedBytes := func() int64 {
+		if len(targetFiles) == 0 {
+			return t.BytesCompleted()
+		}
+		var sum int64
+		for _, f := range targetFiles {
+			sum += f.BytesCompleted()
+		}
+		return sum
+	}
+
+	missingBytes := func() int64 {
+		if len(targetFiles) == 0 {
+			return t.BytesMissing()
+		}
+		return max(targetTotal-completedBytes(), 0)
+	}
 
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
@@ -220,7 +295,7 @@ gotInfo:
 			return
 		}
 		now := time.Now()
-		completed := t.BytesCompleted()
+		completed := completedBytes()
 		elapsed := now.Sub(lastTick).Seconds()
 		var speed int64
 		if elapsed > 0 && completed >= lastBytes {
@@ -235,7 +310,7 @@ gotInfo:
 			InfoHash:        infoHash,
 			Phase:           "downloading",
 			DownloadedBytes: completed,
-			TotalBytes:      t.Length(),
+			TotalBytes:      targetTotal,
 			DownloadSpeed:   speed,
 			Peers:           stats.ActivePeers,
 		})
@@ -243,7 +318,7 @@ gotInfo:
 
 	report()
 
-	for t.BytesMissing() > 0 {
+	for missingBytes() > 0 {
 		select {
 		case <-ctx.Done():
 			if isNew {
@@ -282,7 +357,8 @@ gotInfo:
 		Name:           name,
 		InfoHash:       infoHash,
 		DestinationRel: destRel,
-		TotalBytes:     t.Length(),
+		TotalBytes:     targetTotal,
+		Files:          torrentFiles,
 	}, nil
 }
 
@@ -354,6 +430,12 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 	lastTick := time.Now()
 	buf := make([]byte, 64*1024)
 
+	var limiter *rate.Limiter
+	if e.downloadLimitKBps > 0 {
+		bytesPerSec := e.downloadLimitKBps * 1024
+		limiter = rate.NewLimiter(rate.Limit(bytesPerSec), max(bytesPerSec, len(buf)))
+	}
+
 	if onProgress != nil {
 		onProgress(Progress{
 			Name:       filepath.Base(absTarget),
@@ -369,6 +451,11 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
+			if limiter != nil {
+				if waitErr := limiter.WaitN(ctx, n); waitErr != nil {
+					return Result{}, waitErr
+				}
+			}
 			if _, writeErr := out.Write(buf[:n]); writeErr != nil {
 				return Result{}, fmt.Errorf("write file: %w", writeErr)
 			}

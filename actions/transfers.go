@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -41,6 +42,10 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 
 	// Step 1: Download (unless it was a direct file upload already placed in the vault)...
 	if transfer.SourceType != models.SourceUpload {
+		if err := svc.Vault.CheckFreeSpace(svc.MinFreeBytes); err != nil {
+			return markFailed(ctx, &transfer, err)
+		}
+
 		transfer.Status = models.TransferDownloading
 		if transfer.SourceType == models.SourceMagnet {
 			transfer.Status = models.TransferFetchingMetadata
@@ -48,6 +53,11 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 		transfer.ErrorMessage = nil
 		if err := model.Save(ctx, &transfer); err != nil {
 			return err
+		}
+
+		var selectedFiles []string
+		if transfer.SelectedFiles != nil && *transfer.SelectedFiles != "" {
+			_ = json.Unmarshal([]byte(*transfer.SelectedFiles), &selectedFiles)
 		}
 
 		// Watch for external cancellation even while blocked on metadata fetch or stalled I/O...
@@ -72,10 +82,11 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 		}()
 
 		res, dlErr := svc.Downloader.Download(dlCtx, downloader.Request{
-			TransferID: transfer.ID,
-			SourceType: downloader.SourceType(transfer.SourceType),
-			Source:     transfer.Source,
-			TargetDir:  transfer.TargetDir,
+			TransferID:    transfer.ID,
+			SourceType:    downloader.SourceType(transfer.SourceType),
+			Source:        transfer.Source,
+			TargetDir:     transfer.TargetDir,
+			SelectedFiles: selectedFiles,
 		}, func(p downloader.Progress) {
 			cur, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(ctx)
 			if findErr != nil || len(cur) == 0 || cur[0].Status == models.TransferCancelling || cur[0].Status == models.TransferCancelled {
@@ -131,6 +142,12 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 			hash := res.InfoHash
 			transfer.InfoHash = &hash
 		}
+		if len(res.Files) > 0 {
+			if raw, err := json.Marshal(res.Files); err == nil {
+				s := string(raw)
+				transfer.TorrentFiles = &s
+			}
+		}
 		dest := res.DestinationRel
 		transfer.DestinationPath = &dest
 		transfer.TotalBytes = res.TotalBytes
@@ -161,35 +178,54 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 	if transfer.AutoExtract && transfer.DestinationPath != nil && *transfer.DestinationPath != "" {
 		archivesFound, err := svc.Vault.FindArchives(*transfer.DestinationPath)
 		if err == nil && len(archivesFound) > 0 {
-			transfer.Status = models.TransferExtracting
-			if err := model.Save(ctx, &transfer); err != nil {
-				return err
-			}
-
-			var extractedDirs []string
-			for _, archiveRel := range archivesFound {
-				extractedRel, extractErr := svc.Vault.ExtractArchive(ctx, archiveRel)
-				if extractErr != nil {
-					msg := fmt.Sprintf("Downloaded, but extraction of %s failed: %v", path.Base(archiveRel), extractErr)
-					transfer.ErrorMessage = &msg
-					continue
+			if spaceErr := svc.Vault.CheckFreeSpace(svc.MinFreeBytes); spaceErr != nil {
+				msg := fmt.Sprintf("Downloaded, but skipped extraction: %v", spaceErr)
+				transfer.ErrorMessage = &msg
+			} else {
+				transfer.Status = models.TransferExtracting
+				if err := model.Save(ctx, &transfer); err != nil {
+					return err
 				}
-				extractedDirs = append(extractedDirs, extractedRel)
-			}
 
-			if len(extractedDirs) > 0 {
-				firstExtracted := extractedDirs[0]
-				transfer.ExtractedPath = &firstExtracted
+				type extractedPair struct {
+					archiveRel   string
+					extractedRel string
+				}
+				var extracted []extractedPair
+				for _, archiveRel := range archivesFound {
+					extractedRel, extractErr := svc.Vault.ExtractArchive(ctx, archiveRel)
+					if extractErr != nil {
+						msg := fmt.Sprintf("Downloaded, but extraction of %s failed: %v", path.Base(archiveRel), extractErr)
+						transfer.ErrorMessage = &msg
+						continue
+					}
+					extracted = append(extracted, extractedPair{archiveRel: archiveRel, extractedRel: extractedRel})
+				}
 
-				// Re-scan extracted files when a real scanner is active so nested/RAR/7z payloads are inspected...
-				if transfer.ScanStatus != models.ScanSkipped {
-					for _, dirRel := range extractedDirs {
-						if err := scanPath(ctx, &transfer, dirRel); err != nil {
-							return err
+				if len(extracted) > 0 {
+					firstExtracted := extracted[0].extractedRel
+					transfer.ExtractedPath = &firstExtracted
+
+					// Re-scan extracted files when a real scanner is active so nested/RAR/7z payloads are inspected...
+					if transfer.ScanStatus != models.ScanSkipped {
+						for _, pair := range extracted {
+							if err := scanPath(ctx, &transfer, pair.extractedRel); err != nil {
+								return err
+							}
+							if transfer.ScanStatus == models.ScanInfected {
+								transfer.Status = models.TransferQuarantined
+								return model.Save(ctx, &transfer)
+							}
 						}
-						if transfer.ScanStatus == models.ScanInfected {
-							transfer.Status = models.TransferQuarantined
-							return model.Save(ctx, &transfer)
+					}
+
+					if transfer.DeleteArchiveAfterExtract {
+						for _, pair := range extracted {
+							_ = svc.Vault.Delete(pair.archiveRel)
+							if transfer.DestinationPath != nil && *transfer.DestinationPath == pair.archiveRel {
+								dest := pair.extractedRel
+								transfer.DestinationPath = &dest
+							}
 						}
 					}
 				}

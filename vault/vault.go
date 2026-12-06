@@ -21,8 +21,10 @@ import (
 var (
 	ErrInvalidPath        = errors.New("vault: invalid path")
 	ErrNotFound           = errors.New("vault: path not found")
+	ErrAlreadyExists      = errors.New("vault: destination already exists")
 	ErrUnsupportedArchive = errors.New("vault: unsupported archive format")
 	ErrArchiveLimit       = errors.New("vault: archive exceeded extraction safety limits")
+	ErrLowDiskSpace       = errors.New("vault: insufficient free disk space")
 )
 
 const (
@@ -254,6 +256,220 @@ func (v *Vault) Delete(rel string) error {
 	}
 
 	return os.RemoveAll(absPath)
+}
+
+func (v *Vault) Rename(relPath, newName string) (string, error) {
+	absSrc, normSrc, err := v.Resolve(relPath)
+	if err != nil {
+		return "", err
+	}
+	if normSrc == "" {
+		return "", ErrInvalidPath
+	}
+	if _, err := os.Lstat(absSrc); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+
+	safeName := SanitizeName(newName)
+	parentRel := path.Dir(normSrc)
+	if parentRel == "." {
+		parentRel = ""
+	}
+	destRel := safeName
+	if parentRel != "" {
+		destRel = parentRel + "/" + safeName
+	}
+	if destRel == normSrc {
+		return normSrc, nil
+	}
+
+	absDst, _, err := v.Resolve(destRel)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(absDst); err == nil {
+		return "", ErrAlreadyExists
+	}
+	if err := os.Rename(absSrc, absDst); err != nil {
+		return "", fmt.Errorf("rename entry: %w", err)
+	}
+
+	return destRel, nil
+}
+
+func (v *Vault) Move(relPaths []string, destDirRel string) error {
+	if len(relPaths) == 0 {
+		return ErrInvalidPath
+	}
+
+	absDestDir, normDest, err := v.Resolve(destDirRel)
+	if err != nil {
+		return err
+	}
+	destInfo, err := os.Stat(absDestDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if !destInfo.IsDir() {
+		return ErrInvalidPath
+	}
+
+	for _, rel := range relPaths {
+		absSrc, normSrc, err := v.Resolve(rel)
+		if err != nil {
+			return err
+		}
+		if normSrc == "" {
+			return ErrInvalidPath
+		}
+		if normSrc == normDest || strings.HasPrefix(normDest, normSrc+"/") {
+			return ErrInvalidPath
+		}
+		if _, err := os.Lstat(absSrc); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return ErrNotFound
+			}
+			return err
+		}
+
+		base := path.Base(normSrc)
+		targetRel := base
+		if normDest != "" {
+			targetRel = normDest + "/" + base
+		}
+		if targetRel == normSrc {
+			continue
+		}
+
+		absTarget, _, err := v.Resolve(targetRel)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(absTarget); err == nil {
+			return ErrAlreadyExists
+		}
+		if err := os.Rename(absSrc, absTarget); err != nil {
+			return fmt.Errorf("move %s: %w", normSrc, err)
+		}
+	}
+
+	return nil
+}
+
+func (v *Vault) Search(query string) ([]Entry, error) {
+	absRoot, err := v.EnsureRoot()
+	if err != nil {
+		return nil, err
+	}
+
+	needle := strings.ToLower(strings.TrimSpace(query))
+	if needle == "" {
+		return v.List("")
+	}
+
+	var matches []Entry
+	err = filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if p == absRoot {
+			return nil
+		}
+		if isHiddenInternal(d.Name()) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if !strings.Contains(strings.ToLower(d.Name()), needle) {
+			return nil
+		}
+
+		relPath, relErr := v.Relative(p)
+		if relErr != nil {
+			return nil
+		}
+		info, infoErr := d.Info()
+		if infoErr != nil {
+			return nil
+		}
+
+		entry := Entry{
+			Name:    d.Name(),
+			Path:    relPath,
+			IsDir:   info.IsDir(),
+			Size:    info.Size(),
+			ModTime: info.ModTime(),
+		}
+		if entry.IsDir {
+			entry.ItemCount = countVisibleItems(p)
+			entry.Size = dirSize(p)
+		} else {
+			entry.Extension = strings.TrimPrefix(strings.ToLower(filepath.Ext(d.Name())), ".")
+			entry.IsArchive = IsArchive(d.Name())
+		}
+		matches = append(matches, entry)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].IsDir != matches[j].IsDir {
+			return matches[i].IsDir
+		}
+		return strings.ToLower(matches[i].Name) < strings.ToLower(matches[j].Name)
+	})
+
+	return matches, nil
+}
+
+func (v *Vault) ListFolders() ([]string, error) {
+	absRoot, err := v.EnsureRoot()
+	if err != nil {
+		return nil, err
+	}
+
+	folders := []string{""}
+	_ = filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || p == absRoot || !d.IsDir() {
+			return nil
+		}
+		if isHiddenInternal(d.Name()) || d.Type()&os.ModeSymlink != 0 {
+			return filepath.SkipDir
+		}
+		if rel, err := v.Relative(p); err == nil && rel != "" {
+			folders = append(folders, rel)
+		}
+		return nil
+	})
+
+	sort.Strings(folders)
+	return folders, nil
+}
+
+func (v *Vault) CheckFreeSpace(minFreeBytes int64) error {
+	if minFreeBytes <= 0 {
+		return nil
+	}
+	stats, err := v.Stats()
+	if err != nil {
+		return err
+	}
+	if stats.TotalBytes > 0 && stats.FreeBytes < minFreeBytes {
+		return fmt.Errorf("%w: %d MB free, need at least %d MB free", ErrLowDiskSpace, stats.FreeBytes>>20, minFreeBytes>>20)
+	}
+	return nil
 }
 
 func (v *Vault) EnsureDir(rel string) (string, error) {

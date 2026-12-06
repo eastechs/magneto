@@ -159,6 +159,41 @@ func TestStreamZipDeduplicatesNamesAndSkipsPartFiles(t *testing.T) {
 	}
 }
 
+func TestRenameMoveAndSearch(t *testing.T) {
+	v := vault.New(t.TempDir())
+	root, err := v.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := v.MakeDir("movies"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "clip.mp4"), []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	renamed, err := v.Rename("clip.mp4", "trailer.mp4")
+	if err != nil || renamed != "trailer.mp4" {
+		t.Fatalf("Rename failed: %q, %v", renamed, err)
+	}
+
+	if err := v.Move([]string{"trailer.mp4"}, "movies"); err != nil {
+		t.Fatalf("Move failed: %v", err)
+	}
+	if err := v.Move([]string{"movies"}, "movies"); err == nil {
+		t.Fatal("expected moving folder into itself to fail")
+	}
+
+	results, err := v.Search("TRAIL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Path != "movies/trailer.mp4" {
+		t.Fatalf("expected movies/trailer.mp4 in search results, got %+v", results)
+	}
+}
+
 func createZip(t *testing.T, dstPath string, files map[string]string) {
 	t.Helper()
 	f, err := os.Create(dstPath)

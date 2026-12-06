@@ -1,6 +1,7 @@
 package transfers
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
@@ -23,10 +24,13 @@ import (
 )
 
 type CreateTransfer struct {
-	Source      string      `json:"source"`
-	File        *web.Upload `json:"file"`
-	TargetDir   string      `json:"target_dir"`
-	AutoExtract *bool       `json:"auto_extract"`
+	Source                    string        `json:"source"`
+	File                      *web.Upload   `json:"file"`
+	Files                     []*web.Upload `json:"files"`
+	TargetDir                 string        `json:"target_dir"`
+	AutoExtract               *bool         `json:"auto_extract"`
+	DeleteArchiveAfterExtract bool          `json:"delete_archive_after_extract"`
+	SelectedFiles             []string      `json:"selected_files"`
 }
 
 type DeleteTransferOptions struct {
@@ -44,14 +48,12 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	svc := services.From(r)
-	diskStats, _ := svc.Vault.Stats()
+	if r.ExpectsJSON() {
+		return web.JSON(map[string]any{"transfers": transfers})
+	}
 
 	return inertia.Render("Transfers/Index", inertia.Props{
-		"transfers":          transfers,
-		"storage":            diskStats,
-		"scannerEngine":      svc.Scanner.Name(),
-		"autoExtractDefault": svc.AutoExtractDefault,
+		"transfers": transfers,
 	})
 }
 
@@ -74,82 +76,144 @@ func Store(r *web.Request) *web.Response {
 		autoExtract = *form.AutoExtract
 	}
 
-	rawSource := strings.TrimSpace(form.Source)
-	if rawSource == "" && form.File == nil {
-		return web.Invalid("source", "Paste a magnet link, URL, or choose a .torrent / file to upload.")
+	uploads := make([]*web.Upload, 0, len(form.Files)+1)
+	if form.File != nil {
+		uploads = append(uploads, form.File)
+	}
+	for _, f := range form.Files {
+		if f != nil {
+			uploads = append(uploads, f)
+		}
 	}
 
-	var (
-		sourceType  string
-		storedSrc   string
-		displayName string
-		infoHash    *string
-		destRel     *string
-		totalBytes  int64
-	)
+	links := parseBatchLinks(form.Source)
+	if len(links) == 0 && len(uploads) == 0 {
+		return web.Invalid("source", "Paste one or more magnet links / URLs, or choose files to upload.")
+	}
 
-	if form.File != nil {
-		ext := strings.ToLower(filepath.Ext(form.File.Name))
+	var selectedJSON *string
+	if len(form.SelectedFiles) > 0 {
+		if raw, err := json.Marshal(form.SelectedFiles); err == nil {
+			s := string(raw)
+			selectedJSON = &s
+		}
+	}
+
+	created := make([]models.Transfer, 0, len(links)+len(uploads))
+
+	for _, upload := range uploads {
+		var (
+			sourceType  string
+			storedSrc   string
+			displayName string
+			infoHash    *string
+			destRel     *string
+			totalBytes  int64
+			selected    *string
+		)
+
+		ext := strings.ToLower(filepath.Ext(upload.Name))
 		if ext == ".torrent" {
 			sourceType = models.SourceTorrent
-			savedPath, torrentName, torrentHash, saveErr := saveUploadedTorrent(svc.Vault, form.File)
+			savedPath, torrentName, torrentHash, saveErr := saveUploadedTorrent(svc.Vault, upload)
 			if saveErr != nil {
-				return web.Invalid("source", fmt.Sprintf("Invalid .torrent file: %v", saveErr))
+				return web.Invalid("source", fmt.Sprintf("Invalid .torrent file %q: %v", upload.Name, saveErr))
 			}
 			storedSrc = savedPath
 			displayName = torrentName
 			infoHash = torrentHash
+			if len(uploads) == 1 {
+				selected = selectedJSON
+			}
 		} else {
 			sourceType = models.SourceUpload
-			relPath, size, saveErr := saveUploadedFile(svc.Vault, targetDir, form.File)
+			relPath, size, saveErr := saveUploadedFile(svc.Vault, targetDir, upload)
 			if saveErr != nil {
 				return web.Fail(saveErr)
 			}
-			storedSrc = form.File.Name
+			storedSrc = upload.Name
 			displayName = filepath.Base(relPath)
 			destRel = &relPath
 			totalBytes = size
 		}
-	} else if strings.HasPrefix(strings.ToLower(rawSource), "magnet:?") {
-		sourceType = models.SourceMagnet
-		storedSrc = rawSource
-		displayName, infoHash = actions.ParseSourceMetadata(sourceType, rawSource, "")
-		if infoHash == nil {
-			return web.Invalid("source", "Magnet link is missing a valid btih info hash.")
+
+		tr := models.Transfer{
+			UserID:                    user.ID,
+			Name:                      displayName,
+			SourceType:                sourceType,
+			Source:                    storedSrc,
+			InfoHash:                  infoHash,
+			Status:                    models.TransferQueued,
+			AutoExtract:               autoExtract,
+			DeleteArchiveAfterExtract: form.DeleteArchiveAfterExtract,
+			TargetDir:                 targetDir,
+			DestinationPath:           destRel,
+			SelectedFiles:             selected,
+			TotalBytes:                totalBytes,
+			DownloadedBytes:           totalBytes,
+			ScanStatus:                models.ScanPending,
 		}
+		if err := model.Create(r, &tr); err != nil {
+			return web.Fail(err)
+		}
+		if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID}); err != nil {
+			return web.Fail(err)
+		}
+		created = append(created, tr)
+	}
+
+	for _, rawLink := range links {
+		var (
+			sourceType  string
+			displayName string
+			infoHash    *string
+		)
+
+		if strings.HasPrefix(strings.ToLower(rawLink), "magnet:?") {
+			sourceType = models.SourceMagnet
+			displayName, infoHash = actions.ParseSourceMetadata(sourceType, rawLink, "")
+			if infoHash == nil {
+				return web.Invalid("source", fmt.Sprintf("Magnet link is missing a valid btih info hash: %q", rawLink))
+			}
+		} else {
+			parsed, parseErr := url.Parse(rawLink)
+			if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+				return web.Invalid("source", fmt.Sprintf("Enter valid magnet:? links or http(s):// URLs (invalid: %q).", rawLink))
+			}
+			sourceType = models.SourceURL
+			displayName, infoHash = actions.ParseSourceMetadata(sourceType, rawLink, "")
+		}
+
+		tr := models.Transfer{
+			UserID:                    user.ID,
+			Name:                      displayName,
+			SourceType:                sourceType,
+			Source:                    rawLink,
+			InfoHash:                  infoHash,
+			Status:                    models.TransferQueued,
+			AutoExtract:               autoExtract,
+			DeleteArchiveAfterExtract: form.DeleteArchiveAfterExtract,
+			TargetDir:                 targetDir,
+			ScanStatus:                models.ScanPending,
+		}
+		if err := model.Create(r, &tr); err != nil {
+			return web.Fail(err)
+		}
+		if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID}); err != nil {
+			return web.Fail(err)
+		}
+		created = append(created, tr)
+	}
+
+	if r.ExpectsJSON() {
+		return web.Created(map[string]any{"transfers": created})
+	}
+
+	if len(created) == 1 {
+		inertia.Flash(r, "toast", fmt.Sprintf("Queued %q.", created[0].Name))
 	} else {
-		parsed, parseErr := url.Parse(rawSource)
-		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return web.Invalid("source", "Enter a valid magnet:? link or http(s):// URL.")
-		}
-		sourceType = models.SourceURL
-		storedSrc = rawSource
-		displayName, infoHash = actions.ParseSourceMetadata(sourceType, rawSource, "")
+		inertia.Flash(r, "toast", fmt.Sprintf("Queued %d transfers.", len(created)))
 	}
-
-	transfer := models.Transfer{
-		UserID:          user.ID,
-		Name:            displayName,
-		SourceType:      sourceType,
-		Source:          storedSrc,
-		InfoHash:        infoHash,
-		Status:          models.TransferQueued,
-		AutoExtract:     autoExtract,
-		TargetDir:       targetDir,
-		DestinationPath: destRel,
-		TotalBytes:      totalBytes,
-		DownloadedBytes: totalBytes,
-		ScanStatus:      models.ScanPending,
-	}
-	if err := model.Create(r, &transfer); err != nil {
-		return web.Fail(err)
-	}
-
-	if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: transfer.ID}); err != nil {
-		return web.Fail(err)
-	}
-
-	inertia.Flash(r, "toast", fmt.Sprintf("Queued %q.", transfer.Name))
 
 	return web.RedirectRoute("dashboard")
 }
@@ -200,6 +264,17 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("dashboard")
+}
+
+func parseBatchLinks(raw string) []string {
+	var links []string
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" {
+			links = append(links, trimmed)
+		}
+	}
+	return links
 }
 
 func saveUploadedTorrent(v *vault.Vault, upload *web.Upload) (savedPath string, displayName string, infoHash *string, err error) {

@@ -2,8 +2,12 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     Archive,
+    ArrowDownUp,
+    Check,
     ChevronRight,
+    Copy,
     Download,
+    Eye,
     File,
     FileArchive,
     FileAudio,
@@ -11,29 +15,68 @@ import {
     FileText,
     FileVideo,
     Folder,
+    FolderInput,
     FolderPlus,
+    Link2,
     PackageOpen,
+    Pencil,
+    Plus,
     Trash2,
+    X,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { Button, Card, FieldError, TextInput } from '../../components/ui';
+import { Button, Card, FieldError, Modal, TextInput } from '../../components/ui';
 import AppLayout from '../../layouts/AppLayout';
-import { type Breadcrumb, type DiskStats, type VaultEntry, formatBytes } from '../../types/magneto';
+import {
+    type Breadcrumb,
+    type PreviewKind,
+    type SharedProps,
+    type VaultEntry,
+    formatBytes,
+    getPreviewKind,
+    getXsrfToken,
+} from '../../types/magneto';
 
 type Props = {
     currentPath: string;
     parentPath: string;
     breadcrumbs: Breadcrumb[];
     entries: VaultEntry[];
-    storage: DiskStats;
-    scannerEngine: string;
+    search: string;
+    sort: 'name' | 'size' | 'date';
+    dir: 'asc' | 'desc';
 };
 
-export default function Index({ currentPath, breadcrumbs, entries, storage, scannerEngine }: Props) {
+export default function Index({ currentPath, breadcrumbs, entries, search, sort, dir }: Props) {
+    const page = usePage<SharedProps>();
+    const pageErrors = page.props.errors;
+    const vaultFolders = page.props.vaultFolders ?? [''];
+
     const [selected, setSelected] = useState<string[]>([]);
     const [showNewFolder, setShowNewFolder] = useState(false);
     const [extractingPath, setExtractingPath] = useState<string | null>(null);
-    const pageErrors = usePage<{ errors?: Record<string, string> }>().props.errors;
+    const [newTransferOpen, setNewTransferOpen] = useState(false);
+
+    // Rename modal state
+    const [renameEntry, setRenameEntry] = useState<VaultEntry | null>(null);
+    const renameForm = useForm({ path: '', name: '' });
+
+    // Move modal state
+    const [movePaths, setMovePaths] = useState<string[] | null>(null);
+    const moveForm = useForm<{ paths: string[]; destination: string }>({ paths: [], destination: '' });
+
+    // Preview modal state
+    const [previewEntry, setPreviewEntry] = useState<{ entry: VaultEntry; kind: PreviewKind } | null>(null);
+    const [previewText, setPreviewText] = useState<string | null>(null);
+
+    // Share modal state
+    const [shareEntry, setShareEntry] = useState<VaultEntry | null>(null);
+    const [shareHours, setShareHours] = useState(24);
+    const [shareUrl, setShareUrl] = useState<string | null>(null);
+    const [shareExpires, setShareExpires] = useState<string | null>(null);
+    const [shareLoading, setShareLoading] = useState(false);
+    const [shareError, setShareError] = useState<string | null>(null);
+    const [copiedShare, setCopiedShare] = useState(false);
 
     const folderForm = useForm({
         parent: currentPath,
@@ -44,7 +87,31 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
         setSelected([]);
         setShowNewFolder(false);
         folderForm.setData('parent', currentPath);
-    }, [currentPath]);
+    }, [currentPath, search]);
+
+    useEffect(() => {
+        if (!previewEntry || previewEntry.kind !== 'text') {
+            setPreviewText(null);
+            return;
+        }
+        let cancelled = false;
+        setPreviewText('Loading...');
+        fetch(`/files/preview?path=${encodeURIComponent(previewEntry.entry.path)}`)
+            .then((r) => r.text())
+            .then((text) => {
+                if (!cancelled) {
+                    setPreviewText(text.slice(0, 200_000));
+                }
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setPreviewText('Could not load text preview.');
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [previewEntry]);
 
     function toggleSelect(path: string) {
         setSelected((prev) => (prev.includes(path) ? prev.filter((item) => item !== path) : [...prev, path]));
@@ -85,13 +152,114 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
         );
     }
 
-    function handleDelete(entry: VaultEntry) {
+    function handleDeleteSingle(entry: VaultEntry) {
         router.delete(`/files?path=${encodeURIComponent(entry.path)}`, {
             preserveScroll: true,
             onSuccess: () => {
                 setSelected((prev) => prev.filter((p) => p !== entry.path));
             },
         });
+    }
+
+    function handleBulkDelete() {
+        if (selected.length === 0) {
+            return;
+        }
+        router.delete('/files', {
+            data: { paths: selected },
+            preserveScroll: true,
+            onSuccess: () => setSelected([]),
+        });
+    }
+
+    function openRename(entry: VaultEntry) {
+        setRenameEntry(entry);
+        renameForm.setData({ path: entry.path, name: entry.name });
+        renameForm.clearErrors();
+    }
+
+    function submitRename(e: FormEvent) {
+        e.preventDefault();
+        renameForm.post('/files/rename', {
+            preserveScroll: true,
+            onSuccess: () => setRenameEntry(null),
+        });
+    }
+
+    function openMove(paths: string[]) {
+        setMovePaths(paths);
+        moveForm.setData({ paths, destination: currentPath });
+        moveForm.clearErrors();
+    }
+
+    function submitMove(e: FormEvent) {
+        e.preventDefault();
+        moveForm.post('/files/move', {
+            preserveScroll: true,
+            onSuccess: () => {
+                setMovePaths(null);
+                setSelected([]);
+            },
+        });
+    }
+
+    async function generateShareLink(entry: VaultEntry, hours: number) {
+        setShareLoading(true);
+        setShareError(null);
+        setCopiedShare(false);
+        try {
+            const res = await fetch('/files/share', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-XSRF-TOKEN': getXsrfToken(),
+                    Accept: 'application/json',
+                },
+                body: JSON.stringify({ path: entry.path, hours }),
+            });
+            if (!res.ok) {
+                throw new Error(`Could not create share link (HTTP ${res.status})`);
+            }
+            const data = (await res.json()) as { url: string; expires_at: string };
+            setShareUrl(data.url);
+            setShareExpires(data.expires_at);
+        } catch (err) {
+            setShareError(err instanceof Error ? err.message : 'Failed to create share link.');
+        } finally {
+            setShareLoading(false);
+        }
+    }
+
+    function openShare(entry: VaultEntry) {
+        setShareEntry(entry);
+        setShareHours(24);
+        setShareUrl(null);
+        setShareExpires(null);
+        setShareError(null);
+        void generateShareLink(entry, 24);
+    }
+
+    async function copyShareLink() {
+        if (!shareUrl) {
+            return;
+        }
+        await navigator.clipboard.writeText(shareUrl);
+        setCopiedShare(true);
+        setTimeout(() => setCopiedShare(false), 2000);
+    }
+
+    function changeSort(nextSort: 'name' | 'size' | 'date') {
+        const nextDir = sort === nextSort && dir === 'asc' ? 'desc' : 'asc';
+        const params = new URLSearchParams();
+        if (currentPath) {
+            params.set('path', currentPath);
+        }
+        if (search) {
+            params.set('q', search);
+        }
+        params.set('sort', nextSort);
+        params.set('dir', nextDir);
+        router.get(`/files?${params.toString()}`, {}, { preserveState: true, preserveScroll: true });
     }
 
     function selectedZipHref(): string {
@@ -105,55 +273,98 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
     const folderZipHref = currentPath ? `/files/zip?path=${encodeURIComponent(currentPath)}` : '/files/zip';
 
     return (
-        <AppLayout activeNav="files" storage={storage} scannerEngine={scannerEngine}>
-            <Head title="Files · Magneto" />
+        <AppLayout
+            activeNav="files"
+            currentFolder={currentPath}
+            initialSearch={search}
+            externalNewTransferOpen={newTransferOpen}
+            onExternalNewTransferClose={() => setNewTransferOpen(false)}
+        >
+            <Head title="Your Files · Magneto" />
 
             <div className="space-y-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800/80 pb-4">
                     <div>
-                        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-sm">
-                            {breadcrumbs.map((crumb, idx) => {
-                                const isLast = idx === breadcrumbs.length - 1;
-                                const href = crumb.path ? `/files?path=${encodeURIComponent(crumb.path)}` : '/files';
-                                return (
-                                    <span key={crumb.path || 'root'} className="inline-flex items-center gap-1">
-                                        {idx > 0 && <ChevronRight className="h-4 w-4 text-zinc-600" />}
-                                        {isLast ? (
-                                            <span className="font-semibold text-zinc-50 text-xl tracking-tight">
-                                                {crumb.name}
-                                            </span>
-                                        ) : (
-                                            <Link
-                                                href={href}
-                                                className="text-zinc-400 hover:text-zinc-100 transition font-medium"
-                                            >
-                                                {crumb.name}
-                                            </Link>
-                                        )}
-                                    </span>
-                                );
-                            })}
-                        </nav>
-                        <p className="mt-1 text-xs text-zinc-500 font-mono">{storage.storage_path}</p>
+                        {search ? (
+                            <div className="flex items-center gap-2.5">
+                                <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
+                                    Search: &ldquo;{search}&rdquo;
+                                </h1>
+                                <Link
+                                    href="/files"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-100"
+                                >
+                                    <X className="h-3 w-3" />
+                                    Clear
+                                </Link>
+                            </div>
+                        ) : (
+                            <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-sm">
+                                {breadcrumbs.map((crumb, idx) => {
+                                    const isLast = idx === breadcrumbs.length - 1;
+                                    const href = crumb.path
+                                        ? `/files?path=${encodeURIComponent(crumb.path)}`
+                                        : '/files';
+                                    return (
+                                        <span key={crumb.path || 'root'} className="inline-flex items-center gap-1">
+                                            {idx > 0 && <ChevronRight className="h-4 w-4 text-zinc-600" />}
+                                            {isLast ? (
+                                                <span className="font-semibold text-zinc-50 text-xl tracking-tight">
+                                                    {crumb.name}
+                                                </span>
+                                            ) : (
+                                                <Link
+                                                    href={href}
+                                                    className="text-zinc-400 hover:text-zinc-100 transition font-medium"
+                                                >
+                                                    {crumb.name}
+                                                </Link>
+                                            )}
+                                        </span>
+                                    );
+                                })}
+                            </nav>
+                        )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setShowNewFolder((prev) => !prev)}
-                        >
-                            <FolderPlus className="h-4 w-4" />
-                            New Folder
-                        </Button>
-                        {entries.length > 0 && (
+                        <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900/80 p-0.5 text-xs">
+                            {(['name', 'size', 'date'] as const).map((field) => (
+                                <button
+                                    key={field}
+                                    type="button"
+                                    onClick={() => changeSort(field)}
+                                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 capitalize transition cursor-pointer ${
+                                        sort === field
+                                            ? 'bg-zinc-800 text-amber-300 font-medium'
+                                            : 'text-zinc-400 hover:text-zinc-200'
+                                    }`}
+                                >
+                                    {field}
+                                    {sort === field && <ArrowDownUp className="h-3 w-3 opacity-70" />}
+                                </button>
+                            ))}
+                        </div>
+
+                        {!search && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => setShowNewFolder((prev) => !prev)}
+                            >
+                                <FolderPlus className="h-3.5 w-3.5" />
+                                New Folder
+                            </Button>
+                        )}
+
+                        {entries.length > 0 && !search && (
                             <a
                                 href={folderZipHref}
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-300 transition"
                             >
-                                <Archive className="h-4 w-4" />
-                                Download Folder ZIP
+                                <Archive className="h-3.5 w-3.5" />
+                                Folder ZIP
                             </a>
                         )}
                     </div>
@@ -200,14 +411,22 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                         <span>
                             <strong>{selected.length}</strong> {selected.length === 1 ? 'item' : 'items'} selected
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <a
                                 href={selectedZipHref()}
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-300 transition"
                             >
                                 <Download className="h-3.5 w-3.5" />
-                                Bundle Selected into ZIP
+                                Download ZIP
                             </a>
+                            <Button type="button" variant="secondary" size="sm" onClick={() => openMove(selected)}>
+                                <FolderInput className="h-3.5 w-3.5" />
+                                Move
+                            </Button>
+                            <Button type="button" variant="danger" size="sm" onClick={handleBulkDelete}>
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
+                            </Button>
                             <Button type="button" variant="ghost" size="sm" onClick={() => setSelected([])}>
                                 Clear
                             </Button>
@@ -220,18 +439,22 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-800/80 text-zinc-400">
                             <Folder className="h-6 w-6" />
                         </div>
-                        <h2 className="mt-4 text-base font-medium text-zinc-200">This folder is empty</h2>
+                        <h2 className="mt-4 text-base font-medium text-zinc-200">
+                            {search ? 'No matching files found' : 'This folder is empty'}
+                        </h2>
                         <p className="mt-1 text-sm text-zinc-500">
-                            Completed downloads and extracted archives will appear here.
+                            {search
+                                ? 'Try a different filename or clear your search filter.'
+                                : 'Completed downloads and extracted archives will appear here.'}
                         </p>
-                        <div className="mt-5">
-                            <Link
-                                href="/transfers"
-                                className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-sm font-medium text-zinc-950 hover:bg-amber-300 transition"
-                            >
-                                Add a transfer
-                            </Link>
-                        </div>
+                        {!search && (
+                            <div className="mt-5">
+                                <Button type="button" variant="primary" onClick={() => setNewTransferOpen(true)}>
+                                    <Plus className="h-4 w-4" />
+                                    New Transfer
+                                </Button>
+                            </div>
+                        )}
                     </Card>
                 ) : (
                     <Card className="overflow-hidden">
@@ -245,7 +468,7 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                                                 checked={entries.length > 0 && selected.length === entries.length}
                                                 onChange={toggleAll}
                                                 aria-label="Select all entries"
-                                                className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 accent-amber-400"
+                                                className="h-4 w-4 rounded accent-amber-400"
                                             />
                                         </th>
                                         <th className="px-3 py-3 font-medium">Name</th>
@@ -256,6 +479,8 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                                 <tbody className="divide-y divide-zinc-800/70">
                                     {entries.map((entry) => {
                                         const isChecked = selected.includes(entry.path);
+                                        const previewKind = entry.is_dir ? null : getPreviewKind(entry.extension);
+
                                         return (
                                             <tr
                                                 key={entry.path}
@@ -269,7 +494,7 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                                                         checked={isChecked}
                                                         onChange={() => toggleSelect(entry.path)}
                                                         aria-label={`Select ${entry.name}`}
-                                                        className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 accent-amber-400"
+                                                        className="h-4 w-4 rounded accent-amber-400"
                                                     />
                                                 </td>
                                                 <td className="px-3 py-3">
@@ -283,6 +508,16 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                                                                 >
                                                                     {entry.name}
                                                                 </Link>
+                                                            ) : previewKind ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setPreviewEntry({ entry, kind: previewKind })
+                                                                    }
+                                                                    className="block truncate text-left font-medium text-zinc-200 hover:text-amber-300 transition cursor-pointer"
+                                                                >
+                                                                    {entry.name}
+                                                                </button>
                                                             ) : (
                                                                 <a
                                                                     href={`/files/download?path=${encodeURIComponent(
@@ -293,12 +528,19 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                                                                     {entry.name}
                                                                 </a>
                                                             )}
-                                                            {entry.is_dir && entry.item_count !== undefined && (
-                                                                <span className="text-xs text-zinc-500">
-                                                                    {entry.item_count}{' '}
-                                                                    {entry.item_count === 1 ? 'item' : 'items'}
-                                                                </span>
-                                                            )}
+                                                            <div className="flex items-center gap-2 text-xs text-zinc-500">
+                                                                {entry.is_dir && entry.item_count !== undefined && (
+                                                                    <span>
+                                                                        {entry.item_count}{' '}
+                                                                        {entry.item_count === 1 ? 'item' : 'items'}
+                                                                    </span>
+                                                                )}
+                                                                {search && entry.path !== entry.name && (
+                                                                    <span className="truncate font-mono text-[11px]">
+                                                                        {entry.path}
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         </div>
                                                         {entry.is_archive && (
                                                             <span className="rounded-full border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium uppercase text-purple-300">
@@ -311,7 +553,33 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                                                     {formatBytes(entry.size)}
                                                 </td>
                                                 <td className="px-4 py-3 whitespace-nowrap text-right">
-                                                    <div className="inline-flex items-center gap-1.5">
+                                                    <div className="inline-flex items-center gap-1">
+                                                        {previewKind && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                title="Preview in browser"
+                                                                onClick={() =>
+                                                                    setPreviewEntry({ entry, kind: previewKind })
+                                                                }
+                                                            >
+                                                                <Eye className="h-3.5 w-3.5 text-sky-400" />
+                                                            </Button>
+                                                        )}
+
+                                                        {!entry.is_dir && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                title="Create expiring share link"
+                                                                onClick={() => openShare(entry)}
+                                                            >
+                                                                <Link2 className="h-3.5 w-3.5 text-zinc-300" />
+                                                            </Button>
+                                                        )}
+
                                                         {entry.is_dir ? (
                                                             <a
                                                                 href={`/files/zip?path=${encodeURIComponent(
@@ -354,8 +622,28 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                                                             type="button"
                                                             variant="ghost"
                                                             size="sm"
+                                                            title={`Rename ${entry.name}`}
+                                                            onClick={() => openRename(entry)}
+                                                        >
+                                                            <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+                                                        </Button>
+
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            title={`Move ${entry.name}`}
+                                                            onClick={() => openMove([entry.path])}
+                                                        >
+                                                            <FolderInput className="h-3.5 w-3.5 text-zinc-400" />
+                                                        </Button>
+
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="sm"
                                                             title={`Delete ${entry.name}`}
-                                                            onClick={() => handleDelete(entry)}
+                                                            onClick={() => handleDeleteSingle(entry)}
                                                         >
                                                             <Trash2 className="h-3.5 w-3.5 text-zinc-400 hover:text-red-400" />
                                                         </Button>
@@ -370,6 +658,239 @@ export default function Index({ currentPath, breadcrumbs, entries, storage, scan
                     </Card>
                 )}
             </div>
+
+            {/* Rename Modal */}
+            <Modal
+                open={renameEntry !== null}
+                onClose={() => setRenameEntry(null)}
+                title="Rename item"
+                maxWidth="max-w-md"
+            >
+                <form onSubmit={submitRename} className="space-y-4">
+                    <div>
+                        <label htmlFor="rename-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                            New name
+                        </label>
+                        <TextInput
+                            id="rename-input"
+                            type="text"
+                            value={renameForm.data.name}
+                            onChange={(e) => renameForm.setData('name', e.target.value)}
+                            autoFocus
+                            required
+                        />
+                        <FieldError message={renameForm.errors.name} />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="ghost" onClick={() => setRenameEntry(null)}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" variant="primary" disabled={renameForm.processing}>
+                            {renameForm.processing ? 'Renaming...' : 'Rename'}
+                        </Button>
+                    </div>
+                </form>
+            </Modal>
+
+            {/* Move Modal */}
+            <Modal
+                open={movePaths !== null}
+                onClose={() => setMovePaths(null)}
+                title={`Move ${movePaths?.length === 1 ? 'item' : `${movePaths?.length ?? 0} items`}`}
+                maxWidth="max-w-md"
+            >
+                <form onSubmit={submitMove} className="space-y-4">
+                    <div className="space-y-2">
+                        <p className="text-xs text-zinc-400">Choose destination folder:</p>
+                        <div className="max-h-56 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950/70 divide-y divide-zinc-800/60">
+                            {vaultFolders.map((folder) => {
+                                const isChosen = moveForm.data.destination === folder;
+                                return (
+                                    <button
+                                        key={folder || '__root__'}
+                                        type="button"
+                                        onClick={() => moveForm.setData('destination', folder)}
+                                        className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-xs transition cursor-pointer ${
+                                            isChosen
+                                                ? 'bg-amber-400/15 text-amber-200 font-medium'
+                                                : 'text-zinc-300 hover:bg-zinc-900'
+                                        }`}
+                                    >
+                                        <span className="inline-flex items-center gap-2 truncate">
+                                            <Folder className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                                            <span className="truncate">
+                                                {folder ? `Your Files / ${folder}` : 'Your Files (root)'}
+                                            </span>
+                                        </span>
+                                        {isChosen && <Check className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <FieldError message={moveForm.errors.destination} />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="ghost" onClick={() => setMovePaths(null)}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" variant="primary" disabled={moveForm.processing}>
+                            {moveForm.processing ? 'Moving...' : 'Move here'}
+                        </Button>
+                    </div>
+                </form>
+            </Modal>
+
+            {/* Media Preview Modal */}
+            <Modal
+                open={previewEntry !== null}
+                onClose={() => setPreviewEntry(null)}
+                title={previewEntry?.entry.name ?? 'Preview'}
+                maxWidth="max-w-4xl"
+            >
+                {previewEntry && (
+                    <div className="space-y-4">
+                        <div className="rounded-xl border border-zinc-800 bg-black/80 overflow-hidden flex items-center justify-center">
+                            {previewEntry.kind === 'video' && (
+                                <video
+                                    controls
+                                    autoPlay
+                                    className="max-h-[65vh] w-full"
+                                    src={`/files/preview?path=${encodeURIComponent(previewEntry.entry.path)}`}
+                                />
+                            )}
+                            {previewEntry.kind === 'audio' && (
+                                <div className="w-full p-8">
+                                    <audio
+                                        controls
+                                        autoPlay
+                                        className="w-full"
+                                        src={`/files/preview?path=${encodeURIComponent(previewEntry.entry.path)}`}
+                                    />
+                                </div>
+                            )}
+                            {previewEntry.kind === 'image' && (
+                                <img
+                                    src={`/files/preview?path=${encodeURIComponent(previewEntry.entry.path)}`}
+                                    alt={previewEntry.entry.name}
+                                    className="max-h-[65vh] max-w-full object-contain"
+                                />
+                            )}
+                            {previewEntry.kind === 'pdf' && (
+                                <iframe
+                                    title={previewEntry.entry.name}
+                                    src={`/files/preview?path=${encodeURIComponent(previewEntry.entry.path)}`}
+                                    className="h-[65vh] w-full bg-white"
+                                />
+                            )}
+                            {previewEntry.kind === 'text' && (
+                                <pre className="max-h-[65vh] w-full overflow-auto p-4 text-xs font-mono text-zinc-200 whitespace-pre-wrap">
+                                    {previewText}
+                                </pre>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                            <span>{formatBytes(previewEntry.entry.size)}</span>
+                            <div className="flex items-center gap-2">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => {
+                                        const target = previewEntry.entry;
+                                        setPreviewEntry(null);
+                                        openShare(target);
+                                    }}
+                                >
+                                    <Link2 className="h-3.5 w-3.5" />
+                                    Share link
+                                </Button>
+                                <a
+                                    href={`/files/download?path=${encodeURIComponent(previewEntry.entry.path)}`}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-300 transition"
+                                >
+                                    <Download className="h-3.5 w-3.5" />
+                                    Download
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </Modal>
+
+            {/* Signed Expiring Share Link Modal */}
+            <Modal
+                open={shareEntry !== null}
+                onClose={() => setShareEntry(null)}
+                title="Temporary signed download link"
+                maxWidth="max-w-lg"
+            >
+                {shareEntry && (
+                    <div className="space-y-4">
+                        <p className="text-xs text-zinc-400">
+                            Anyone with this signed URL can download{' '}
+                            <strong className="text-zinc-200">{shareEntry.name}</strong> without signing in until it
+                            expires.
+                        </p>
+
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs text-zinc-400">Expires in:</span>
+                            {[
+                                { label: '1 hour', hours: 1 },
+                                { label: '24 hours', hours: 24 },
+                                { label: '7 days', hours: 168 },
+                            ].map((opt) => (
+                                <Button
+                                    key={opt.hours}
+                                    type="button"
+                                    size="sm"
+                                    variant={shareHours === opt.hours ? 'primary' : 'secondary'}
+                                    disabled={shareLoading}
+                                    onClick={() => {
+                                        setShareHours(opt.hours);
+                                        void generateShareLink(shareEntry, opt.hours);
+                                    }}
+                                >
+                                    {opt.label}
+                                </Button>
+                            ))}
+                        </div>
+
+                        {shareError && <FieldError message={shareError} />}
+
+                        {shareUrl && (
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        type="text"
+                                        readOnly
+                                        value={shareUrl}
+                                        onFocus={(e) => e.currentTarget.select()}
+                                        className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-200"
+                                    />
+                                    <Button type="button" variant="primary" size="sm" onClick={copyShareLink}>
+                                        {copiedShare ? (
+                                            <>
+                                                <Check className="h-3.5 w-3.5" />
+                                                Copied
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Copy className="h-3.5 w-3.5" />
+                                                Copy
+                                            </>
+                                        )}
+                                    </Button>
+                                </div>
+                                {shareExpires && (
+                                    <p className="text-[11px] text-zinc-500">
+                                        Valid until {new Date(shareExpires).toLocaleString()}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                )}
+            </Modal>
         </AppLayout>
     );
 }

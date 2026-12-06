@@ -1,0 +1,43 @@
+package filepreviews
+
+import (
+	"errors"
+	"net/http"
+	"os"
+
+	"go.laravel.com/web"
+
+	"app/services"
+)
+
+type PreviewQuery struct {
+	Path string `json:"path"`
+}
+
+func Show(r *web.Request) *web.Response {
+	var query PreviewQuery
+	if err := r.QueryInto(&query); err != nil {
+		return web.Fail(err)
+	}
+	if query.Path == "" {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	absPath, norm, err := services.From(r).Vault.Resolve(query.Path)
+	if err != nil || norm == "" {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	info, err := os.Lstat(absPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return web.Abort(http.StatusNotFound)
+		}
+		return web.Fail(err)
+	}
+	if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	return web.File(absPath)
+}

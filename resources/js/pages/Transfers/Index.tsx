@@ -1,6 +1,7 @@
-import { Head, Link, router, useForm, usePoll } from '@inertiajs/react';
+import { Head, Link, router, usePoll } from '@inertiajs/react';
 import {
     AlertTriangle,
+    CheckCheck,
     Download,
     FileArchive,
     FileUp,
@@ -11,43 +12,45 @@ import {
     RefreshCw,
     ShieldCheck,
     Trash2,
-    Upload,
     Users,
     XCircle,
 } from 'lucide-react';
-import { type DragEvent, type FormEvent, useEffect, useRef, useState } from 'react';
-import { Button, Card, FieldError, ScanStatusBadge, TextInput, TransferStatusBadge } from '../../components/ui';
+import { useEffect, useState } from 'react';
+import { Button, Card, ScanStatusBadge, TransferStatusBadge } from '../../components/ui';
 import AppLayout from '../../layouts/AppLayout';
-import { type DiskStats, type Transfer, formatBytes, formatSpeed, isActiveTransfer } from '../../types/magneto';
+import { type Transfer, formatBytes, formatSpeed, isActiveTransfer } from '../../types/magneto';
 
 type Props = {
     transfers: Transfer[];
-    storage: DiskStats;
-    scannerEngine: string;
-    autoExtractDefault: boolean;
 };
 
-export default function Index({ transfers, storage, scannerEngine, autoExtractDefault }: Props) {
-    const fileInputRef = useRef<HTMLInputElement | null>(null);
-    const [isDragging, setIsDragging] = useState(false);
+export default function Index({ transfers }: Props) {
+    const [newTransferOpen, setNewTransferOpen] = useState(false);
+    const [initialMagnet, setInitialMagnet] = useState('');
 
-    const form = useForm<{
-        source: string;
-        file: File | null;
-        target_dir: string;
-        auto_extract: boolean;
-    }>({
-        source: '',
-        file: null,
-        target_dir: '',
-        auto_extract: autoExtractDefault,
-    });
+    // Open New Transfer modal automatically when invoked via browser magnet: protocol handler...
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const magnet = params.get('magnet');
+        if (magnet) {
+            setInitialMagnet(magnet);
+            setNewTransferOpen(true);
+            window.history.replaceState({}, '', '/transfers');
+        }
+    }, []);
 
     const activeTransfers = transfers.filter((t) => isActiveTransfer(t.status));
     const completedCount = transfers.filter((t) => t.status === 'completed').length;
+    const finishedClearableCount = transfers.filter(
+        (t) => !isActiveTransfer(t.status) && t.status !== 'quarantined',
+    ).length;
     const totalSpeed = activeTransfers.reduce((sum, t) => sum + (t.download_speed || 0), 0);
 
-    const { start, stop } = usePoll(2000, { only: ['transfers', 'storage'] }, { autoStart: false });
+    const { start, stop } = usePoll(
+        2000,
+        { only: ['transfers', 'storage', 'activeTransfersCount'] },
+        { autoStart: false },
+    );
 
     useEffect(() => {
         if (activeTransfers.length > 0) {
@@ -56,30 +59,6 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
             stop();
         }
     }, [activeTransfers.length, start, stop]);
-
-    function handleSubmit(e: FormEvent) {
-        e.preventDefault();
-        form.post('/transfers', {
-            forceFormData: form.data.file !== null,
-            preserveScroll: true,
-            onSuccess: () => {
-                form.reset('source', 'file');
-                if (fileInputRef.current) {
-                    fileInputRef.current.value = '';
-                }
-            },
-        });
-    }
-
-    function handleDrop(e: DragEvent<HTMLDivElement>) {
-        e.preventDefault();
-        setIsDragging(false);
-        const dropped = e.dataTransfer.files?.[0];
-        if (dropped) {
-            form.setData('file', dropped);
-            form.setData('source', '');
-        }
-    }
 
     function handleDelete(transfer: Transfer, deleteFiles: boolean) {
         const suffix = deleteFiles ? '?delete_files=1' : '';
@@ -94,16 +73,28 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
         router.post(`/transfers/${transfer.id}/scan`, {}, { preserveScroll: true });
     }
 
+    function handleClearFinished() {
+        router.post('/transfers/clear-completed', {}, { preserveScroll: true });
+    }
+
     return (
-        <AppLayout activeNav="transfers" storage={storage} scannerEngine={scannerEngine}>
+        <AppLayout
+            activeNav="transfers"
+            externalNewTransferOpen={newTransferOpen}
+            onExternalNewTransferClose={() => {
+                setNewTransferOpen(false);
+                setInitialMagnet('');
+            }}
+            initialMagnetSource={initialMagnet}
+        >
             <Head title="Transfers · Magneto" />
 
             <div className="space-y-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-zinc-800/80 pb-4">
                     <div>
                         <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">Transfers</h1>
                         <p className="mt-1 text-sm text-zinc-400">
-                            Fetch magnets, .torrent files, or direct URLs directly onto your server.
+                            Live download queue, threat scanning, and archive extraction status.
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -118,136 +109,14 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
                                 {formatSpeed(totalSpeed)}
                             </span>
                         )}
+                        {finishedClearableCount > 0 && (
+                            <Button type="button" variant="secondary" size="sm" onClick={handleClearFinished}>
+                                <CheckCheck className="h-3.5 w-3.5" />
+                                Clear finished
+                            </Button>
+                        )}
                     </div>
                 </div>
-
-                <Card className="p-5">
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                        <div className="flex flex-col gap-3 sm:flex-row">
-                            <div className="flex-1">
-                                <TextInput
-                                    type="text"
-                                    value={form.data.source}
-                                    onChange={(e) => {
-                                        form.setData('source', e.target.value);
-                                        if (e.target.value.trim() !== '' && form.data.file) {
-                                            form.setData('file', null);
-                                            if (fileInputRef.current) {
-                                                fileInputRef.current.value = '';
-                                            }
-                                        }
-                                    }}
-                                    placeholder="Paste a magnet:?xt=urn:btih:... link or https:// direct file URL"
-                                    aria-label="Magnet link or direct download URL"
-                                />
-                                <FieldError message={form.errors.source} />
-                            </div>
-                            <Button
-                                type="submit"
-                                variant="primary"
-                                disabled={form.processing || (!form.data.source.trim() && !form.data.file)}
-                                className="sm:shrink-0"
-                            >
-                                <Plus className="h-4 w-4" />
-                                {form.processing
-                                    ? form.progress?.percentage
-                                        ? `Uploading ${form.progress.percentage}%...`
-                                        : 'Adding...'
-                                    : 'Add Transfer'}
-                            </Button>
-                        </div>
-
-                        <div
-                            onDragOver={(e) => {
-                                e.preventDefault();
-                                setIsDragging(true);
-                            }}
-                            onDragLeave={() => setIsDragging(false)}
-                            onDrop={handleDrop}
-                            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-xs transition ${
-                                isDragging
-                                    ? 'border-amber-400 bg-amber-400/10 text-amber-200'
-                                    : 'border-zinc-800 bg-zinc-950/50 text-zinc-400'
-                            }`}
-                        >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                                <Upload className="h-4 w-4 text-zinc-500 shrink-0" />
-                                {form.data.file ? (
-                                    <span className="truncate text-zinc-200 font-medium">
-                                        Selected: {form.data.file.name} ({formatBytes(form.data.file.size)})
-                                    </span>
-                                ) : (
-                                    <span>Drop a .torrent file or archive here, or choose a file to upload</span>
-                                )}
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                                <input
-                                    ref={fileInputRef}
-                                    type="file"
-                                    className="hidden"
-                                    onChange={(e) => {
-                                        const picked = e.target.files?.[0] ?? null;
-                                        form.setData('file', picked);
-                                        if (picked) {
-                                            form.setData('source', '');
-                                        }
-                                    }}
-                                />
-                                {form.data.file && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => {
-                                            form.setData('file', null);
-                                            if (fileInputRef.current) {
-                                                fileInputRef.current.value = '';
-                                            }
-                                        }}
-                                    >
-                                        Clear
-                                    </Button>
-                                )}
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => fileInputRef.current?.click()}
-                                >
-                                    <FileUp className="h-3.5 w-3.5" />
-                                    Choose file
-                                </Button>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                            <label className="inline-flex items-center gap-2.5 text-xs text-zinc-300 select-none cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={form.data.auto_extract}
-                                    onChange={(e) => form.setData('auto_extract', e.target.checked)}
-                                    className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 accent-amber-400"
-                                />
-                                <span>Auto-extract archives (.zip, .tar.*, .rar, .7z) after clean scan</span>
-                            </label>
-
-                            <div className="flex items-center gap-2">
-                                <label htmlFor="target_dir" className="text-xs text-zinc-500 whitespace-nowrap">
-                                    Save to folder:
-                                </label>
-                                <input
-                                    id="target_dir"
-                                    type="text"
-                                    value={form.data.target_dir}
-                                    onChange={(e) => form.setData('target_dir', e.target.value)}
-                                    placeholder="/ (root)"
-                                    className="w-44 rounded-lg border border-zinc-800 bg-zinc-950/80 px-2.5 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-amber-400/70 focus:outline-none"
-                                />
-                            </div>
-                        </div>
-                        <FieldError message={form.errors.target_dir} />
-                    </form>
-                </Card>
 
                 {transfers.length === 0 ? (
                     <Card className="p-12 text-center">
@@ -256,9 +125,15 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
                         </div>
                         <h2 className="mt-4 text-base font-medium text-zinc-200">No transfers yet</h2>
                         <p className="mt-1 text-sm text-zinc-500 max-w-md mx-auto">
-                            Paste a magnet link, upload a .torrent file, or drop a direct download URL above to pull
-                            files onto your server.
+                            Paste magnet links, upload .torrent files, or add direct URLs to fetch files straight onto
+                            your server.
                         </p>
+                        <div className="mt-5">
+                            <Button type="button" variant="primary" onClick={() => setNewTransferOpen(true)}>
+                                <Plus className="h-4 w-4" />
+                                New Transfer
+                            </Button>
+                        </div>
                     </Card>
                 ) : (
                     <div className="space-y-3">
@@ -320,6 +195,10 @@ export default function Index({ transfers, storage, scannerEngine, autoExtractDe
                                                         <FileArchive className="h-3.5 w-3.5" />
                                                         Extracted to {transfer.extracted_path}
                                                     </span>
+                                                )}
+
+                                                {transfer.selected_files && (
+                                                    <span className="text-[11px] text-sky-300">Selective files</span>
                                                 )}
                                             </div>
                                         </div>

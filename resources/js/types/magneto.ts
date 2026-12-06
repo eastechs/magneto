@@ -2,6 +2,7 @@ export type User = {
     id: number;
     name: string;
     email: string;
+    api_token_prefix: string | null;
 };
 
 export type TransferStatus =
@@ -18,6 +19,12 @@ export type TransferStatus =
 
 export type ScanStatus = 'pending' | 'scanning' | 'clean' | 'infected' | 'skipped' | 'failed';
 
+export type TorrentFile = {
+    path: string;
+    length: number;
+    selected?: boolean;
+};
+
 export type Transfer = {
     id: number;
     user_id: number;
@@ -32,9 +39,12 @@ export type Transfer = {
     download_speed: number;
     peers: number;
     auto_extract: boolean;
+    delete_archive_after_extract: boolean;
     target_dir: string;
     destination_path: string | null;
     extracted_path: string | null;
+    selected_files: string | null;
+    torrent_files: string | null;
     scan_status: ScanStatus;
     scan_engine: string | null;
     scan_summary: string | null;
@@ -73,6 +83,12 @@ export type SharedProps = {
         user: User | null;
     };
     status?: string | null;
+    storage?: DiskStats;
+    scannerEngine?: string;
+    autoExtractDefault?: boolean;
+    vaultFolders?: string[];
+    activeTransfersCount?: number;
+    errors?: Record<string, string>;
 };
 
 export function formatBytes(bytes: number): string {
@@ -102,4 +118,31 @@ export function isActiveTransfer(status: TransferStatus): boolean {
         status === 'extracting' ||
         status === 'cancelling'
     );
+}
+
+export type PreviewKind = 'video' | 'audio' | 'image' | 'pdf' | 'text' | null;
+
+export function getPreviewKind(ext: string): PreviewKind {
+    const lower = ext.toLowerCase();
+    if (['mp4', 'webm', 'mov', 'm4v', 'ogv'].includes(lower)) {
+        return 'video';
+    }
+    if (['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'].includes(lower)) {
+        return 'audio';
+    }
+    if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif'].includes(lower)) {
+        return 'image';
+    }
+    if (lower === 'pdf') {
+        return 'pdf';
+    }
+    if (['txt', 'md', 'json', 'csv', 'log', 'xml', 'yaml', 'yml', 'nfo', 'srt', 'vtt'].includes(lower)) {
+        return 'text';
+    }
+    return null;
+}
+
+export function getXsrfToken(): string {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
 }
