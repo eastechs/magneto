@@ -12,6 +12,7 @@ const (
 	SourceTorrent = "torrent"
 	SourceURL     = "url"
 	SourceUpload  = "upload"
+	SourceMedia   = "media"
 
 	TransferQueued           = "queued"
 	TransferFetchingMetadata = "fetching_metadata"
@@ -48,6 +49,8 @@ type Transfer struct {
 	AutoExtract               bool       `json:"auto_extract" db:",default"`
 	DeleteArchiveAfterExtract bool       `json:"delete_archive_after_extract" db:",default"`
 	TargetDir                 string     `json:"target_dir" db:",default"`
+	MediaFormat               string     `json:"media_format" db:",default"`
+	RSSFeedID                 *int64     `json:"rss_feed_id"`
 	DestinationPath           *string    `json:"destination_path"`
 	ExtractedPath             *string    `json:"extracted_path"`
 	SelectedFiles             *string    `json:"selected_files"`

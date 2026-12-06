@@ -1,0 +1,19 @@
+[Unit]
+Description=Magneto Scheduler (RSS Automation & Scheduled Tasks)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=magneto
+Group=magneto
+WorkingDirectory=/opt/magneto
+ExecStart=/opt/magneto/magneto schedule:run
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/magneto
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true

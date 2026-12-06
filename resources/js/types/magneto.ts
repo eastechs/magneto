@@ -29,7 +29,7 @@ export type Transfer = {
     id: number;
     user_id: number;
     name: string;
-    source_type: 'magnet' | 'torrent' | 'url' | 'upload';
+    source_type: 'magnet' | 'torrent' | 'url' | 'upload' | 'media';
     source: string;
     info_hash: string | null;
     status: TransferStatus;
@@ -41,6 +41,8 @@ export type Transfer = {
     auto_extract: boolean;
     delete_archive_after_extract: boolean;
     target_dir: string;
+    media_format: string;
+    rss_feed_id: number | null;
     destination_path: string | null;
     extracted_path: string | null;
     selected_files: string | null;
@@ -140,6 +142,58 @@ export function getPreviewKind(ext: string): PreviewKind {
         return 'text';
     }
     return null;
+}
+
+export type RSSFeed = {
+    id: number;
+    user_id: number;
+    name: string;
+    url: string;
+    target_dir: string;
+    only_new: boolean;
+    prune_oldest_on_low_space: boolean;
+    include_keywords: string;
+    exclude_keywords: string;
+    auto_extract: boolean;
+    delete_archive_after_extract: boolean;
+    use_ytdlp: boolean;
+    media_format: string;
+    paused: boolean;
+    initialized: boolean;
+    items_matched: number;
+    last_checked_at: string | null;
+    last_error: string | null;
+    created_at: string;
+    updated_at: string;
+};
+
+export function looksLikeMediaUrl(raw: string): boolean {
+    const hosts = [
+        'youtube.com',
+        'youtu.be',
+        'vimeo.com',
+        'twitch.tv',
+        'tiktok.com',
+        'instagram.com',
+        'soundcloud.com',
+        'dailymotion.com',
+        'rumble.com',
+        'bilibili.com',
+        'loom.com',
+        'bandcamp.com',
+    ];
+    return raw
+        .split('\n')
+        .map((s) => s.trim())
+        .some((line) => {
+            try {
+                const u = new URL(line);
+                const host = u.hostname.toLowerCase().replace(/^(www\.|m\.)/, '');
+                return hosts.some((h) => host === h || host.endsWith(`.${h}`));
+            } catch {
+                return false;
+            }
+        });
 }
 
 export function getXsrfToken(): string {

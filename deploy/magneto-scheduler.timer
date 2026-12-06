@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Magneto Scheduler every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=15s
+Unit=magneto-scheduler.service
+
+[Install]
+WantedBy=timers.target

@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/downloader"
 	"app/jobs"
 	"app/models"
 	"app/services"
@@ -30,6 +31,8 @@ type CreateTransfer struct {
 	TargetDir                 string        `json:"target_dir"`
 	AutoExtract               *bool         `json:"auto_extract"`
 	DeleteArchiveAfterExtract bool          `json:"delete_archive_after_extract"`
+	UseYtdlp                  bool          `json:"use_ytdlp"`
+	MediaFormat               string        `json:"media_format"`
 	SelectedFiles             []string      `json:"selected_files"`
 }
 
@@ -180,8 +183,18 @@ func Store(r *web.Request) *web.Response {
 			if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 				return web.Invalid("source", fmt.Sprintf("Enter valid magnet:? links or http(s):// URLs (invalid: %q).", rawLink))
 			}
-			sourceType = models.SourceURL
-			displayName, infoHash = actions.ParseSourceMetadata(sourceType, rawLink, "")
+			if form.UseYtdlp || downloader.IsMediaPageURL(rawLink) {
+				sourceType = models.SourceMedia
+			} else {
+				sourceType = models.SourceURL
+			}
+			displayName, infoHash = actions.ParseSourceMetadata(models.SourceURL, rawLink, "")
+		}
+
+		mediaFormat := "best"
+		switch strings.ToLower(strings.TrimSpace(form.MediaFormat)) {
+		case "1080p", "720p", "audio":
+			mediaFormat = strings.ToLower(strings.TrimSpace(form.MediaFormat))
 		}
 
 		tr := models.Transfer{
@@ -194,6 +207,7 @@ func Store(r *web.Request) *web.Response {
 			AutoExtract:               autoExtract,
 			DeleteArchiveAfterExtract: form.DeleteArchiveAfterExtract,
 			TargetDir:                 targetDir,
+			MediaFormat:               mediaFormat,
 			ScanStatus:                models.ScanPending,
 		}
 		if err := model.Create(r, &tr); err != nil {

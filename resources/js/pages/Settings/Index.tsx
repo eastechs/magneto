@@ -1,5 +1,5 @@
 import { Form, Head, router, usePage } from '@inertiajs/react';
-import { Bookmark, Check, Copy, KeyRound, Lock, Server, Shield, Trash2, User as UserIcon } from 'lucide-react';
+import { Bookmark, Check, Copy, KeyRound, Lock, Server, Shield, Trash2, User as UserIcon, Video } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Card, FieldError, TextInput } from '../../components/ui';
 import AppLayout from '../../layouts/AppLayout';
@@ -13,6 +13,9 @@ type ServerSettings = {
     downloadLimitKbps: number;
     minFreeMb: number;
     autoExtractDefault: boolean;
+    ytdlpAvailable: boolean;
+    ytdlpVersion: string;
+    ytdlpBinary: string;
 };
 
 type Props = {
@@ -302,6 +305,19 @@ export default function Index({ appUrl, server }: Props) {
                         <SettingRow
                             label="Min free disk guardrail"
                             value={server.minFreeMb > 0 ? `${server.minFreeMb} MB` : 'Disabled'}
+                        />
+                        <SettingRow
+                            label="yt-dlp media engine"
+                            value={
+                                server.ytdlpAvailable
+                                    ? `Available${server.ytdlpVersion ? ` · v${server.ytdlpVersion}` : ''}`
+                                    : `Not found (${server.ytdlpBinary || 'yt-dlp'})`
+                            }
+                            icon={
+                                <Video
+                                    className={`h-3.5 w-3.5 ${server.ytdlpAvailable ? 'text-emerald-400' : 'text-zinc-500'}`}
+                                />
+                            }
                         />
                     </dl>
                     <p className="text-[11px] text-zinc-500">

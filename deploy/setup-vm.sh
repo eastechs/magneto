@@ -38,14 +38,16 @@ if grep -qE '^APP_KEY=$' "$APP_DIR/.env"; then
 fi
 
 echo "==> Running database migrations..."
-sudo -u magneto bash -c "cd '$APP_DIR' && ./magneto migrate"
+sudo -u magneto bash -c "cd '$APP_DIR' && ./magneto migrate --force"
 
 echo "==> Installing systemd unit files..."
 sudo cp "$RELEASE_DIR/deploy/magneto-web.service" /etc/systemd/system/magneto-web.service
 sudo cp "$RELEASE_DIR/deploy/magneto-worker.service" /etc/systemd/system/magneto-worker.service
+sudo cp "$RELEASE_DIR/deploy/magneto-scheduler.service" /etc/systemd/system/magneto-scheduler.service
+sudo cp "$RELEASE_DIR/deploy/magneto-scheduler.timer" /etc/systemd/system/magneto-scheduler.timer
 sudo systemctl daemon-reload
-sudo systemctl enable magneto-web magneto-worker
-sudo systemctl restart magneto-web magneto-worker
+sudo systemctl enable magneto-web magneto-worker magneto-scheduler.timer
+sudo systemctl restart magneto-web magneto-worker magneto-scheduler.timer
 
 echo "==> Waiting for health check on http://127.0.0.1:8000/up ..."
 for i in $(seq 1 15); do

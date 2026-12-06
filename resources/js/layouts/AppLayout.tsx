@@ -1,5 +1,17 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { DownloadCloud, FolderOpen, HardDrive, LogOut, Magnet, Plus, Search, Settings, Shield, X } from 'lucide-react';
+import {
+    DownloadCloud,
+    FolderOpen,
+    HardDrive,
+    LogOut,
+    Magnet,
+    Plus,
+    Rss,
+    Search,
+    Settings,
+    Shield,
+    X,
+} from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import NewTransferModal from '../components/NewTransferModal';
 import { Button } from '../components/ui';
@@ -14,7 +26,7 @@ export default function AppLayout({
     initialMagnetSource = '',
     children,
 }: {
-    activeNav: 'files' | 'transfers' | 'settings';
+    activeNav: 'files' | 'transfers' | 'rss' | 'settings';
     currentFolder?: string;
     initialSearch?: string;
     externalNewTransferOpen?: boolean;
@@ -153,6 +165,17 @@ export default function AppLayout({
                                     {activeCount}
                                 </span>
                             )}
+                        </Link>
+                        <Link
+                            href="/rss"
+                            className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                                activeNav === 'rss'
+                                    ? 'bg-zinc-800/90 text-amber-300'
+                                    : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
+                            }`}
+                        >
+                            <Rss className="h-4 w-4" />
+                            RSS Automation
                         </Link>
                         <Link
                             href="/settings"

@@ -42,7 +42,7 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 
 	// Step 1: Download (unless it was a direct file upload already placed in the vault)...
 	if transfer.SourceType != models.SourceUpload {
-		if err := svc.Vault.CheckFreeSpace(svc.MinFreeBytes); err != nil {
+		if err := ensureSpaceForTransfer(ctx, svc, &transfer); err != nil {
 			return markFailed(ctx, &transfer, err)
 		}
 
@@ -86,6 +86,7 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 			SourceType:    downloader.SourceType(transfer.SourceType),
 			Source:        transfer.Source,
 			TargetDir:     transfer.TargetDir,
+			MediaFormat:   transfer.MediaFormat,
 			SelectedFiles: selectedFiles,
 		}, func(p downloader.Progress) {
 			cur, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(ctx)
@@ -178,7 +179,7 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 	if transfer.AutoExtract && transfer.DestinationPath != nil && *transfer.DestinationPath != "" {
 		archivesFound, err := svc.Vault.FindArchives(*transfer.DestinationPath)
 		if err == nil && len(archivesFound) > 0 {
-			if spaceErr := svc.Vault.CheckFreeSpace(svc.MinFreeBytes); spaceErr != nil {
+			if spaceErr := ensureSpaceForTransfer(ctx, svc, &transfer); spaceErr != nil {
 				msg := fmt.Sprintf("Downloaded, but skipped extraction: %v", spaceErr)
 				transfer.ErrorMessage = &msg
 			} else {
@@ -372,4 +373,17 @@ func markCancelled(ctx context.Context, transfer *models.Transfer) error {
 	transfer.Peers = 0
 
 	return model.Save(ctx, transfer)
+}
+
+func ensureSpaceForTransfer(ctx context.Context, svc *services.Services, transfer *models.Transfer) error {
+	if err := svc.Vault.CheckFreeSpace(svc.MinFreeBytes); err == nil {
+		return nil
+	}
+	if transfer.RSSFeedID != nil {
+		feeds, err := model.Query[models.RSSFeed]().WhereEq("id", *transfer.RSSFeedID).Get(ctx)
+		if err == nil && len(feeds) > 0 && feeds[0].PruneOldestOnLowSpace {
+			_, _ = svc.Vault.PruneOldestUntilFree(transfer.TargetDir, svc.MinFreeBytes)
+		}
+	}
+	return svc.Vault.CheckFreeSpace(svc.MinFreeBytes)
 }

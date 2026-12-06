@@ -1,7 +1,7 @@
 import { useForm, usePage } from '@inertiajs/react';
-import { Check, ChevronDown, FileUp, Folder, Loader2, Magnet, Settings2, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, FileUp, Folder, Loader2, Magnet, Settings2, Upload, Video, X } from 'lucide-react';
 import { type DragEvent, type FormEvent, useEffect, useRef, useState } from 'react';
-import { type SharedProps, type TorrentFile, formatBytes, getXsrfToken } from '../types/magneto';
+import { type SharedProps, type TorrentFile, formatBytes, getXsrfToken, looksLikeMediaUrl } from '../types/magneto';
 import { Button, FieldError, Modal } from './ui';
 
 type InspectedTorrent = {
@@ -46,6 +46,8 @@ export default function NewTransferModal({
         target_dir: string;
         auto_extract: boolean;
         delete_archive_after_extract: boolean;
+        use_ytdlp: boolean;
+        media_format: string;
         selected_files: string[];
     }>({
         source: initialSource,
@@ -53,6 +55,8 @@ export default function NewTransferModal({
         target_dir: defaultFolder,
         auto_extract: autoExtractDefault,
         delete_archive_after_extract: false,
+        use_ytdlp: false,
+        media_format: 'best',
         selected_files: [],
     });
 
@@ -173,6 +177,8 @@ export default function NewTransferModal({
             target_dir: data.target_dir,
             auto_extract: data.auto_extract,
             delete_archive_after_extract: data.auto_extract && data.delete_archive_after_extract,
+            use_ytdlp: !isFileTab && data.use_ytdlp,
+            media_format: data.media_format,
             selected_files:
                 isFileTab && inspected && selectedFiles.length < inspected.files.length ? selectedFiles : [],
         }));
@@ -181,7 +187,7 @@ export default function NewTransferModal({
             forceFormData: isFileTab,
             preserveScroll: true,
             onSuccess: () => {
-                form.reset('source', 'files', 'selected_files');
+                form.reset('source', 'files', 'selected_files', 'use_ytdlp');
                 setInspected(null);
                 setSelectedFiles([]);
                 if (fileInputRef.current) {
@@ -205,10 +211,13 @@ export default function NewTransferModal({
         }
     }
 
-    const linkCount = form.data.source
+    const linkLines = form.data.source
         .split('\n')
         .map((s) => s.trim())
-        .filter(Boolean).length;
+        .filter(Boolean);
+    const linkCount = linkLines.length;
+    const detectedMediaLink = linkLines.some((line) => looksLikeMediaUrl(line));
+    const showMediaFormat = tab === 'links' && (form.data.use_ytdlp || detectedMediaLink);
 
     const canSubmit =
         !form.processing &&
@@ -316,20 +325,30 @@ export default function NewTransferModal({
 
                 {tab === 'links' ? (
                     <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs text-zinc-400">
-                            <span>Paste magnet links, .torrent URLs, or direct links (one per line).</span>
-                            {linkCount > 1 && (
-                                <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                                    {linkCount} links
-                                </span>
-                            )}
+                        <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                            <span>Paste magnet links, .torrent URLs, direct links, or video pages (one per line).</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                {detectedMediaLink && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-300">
+                                        <Video className="h-3 w-3" />
+                                        yt-dlp
+                                    </span>
+                                )}
+                                {linkCount > 1 && (
+                                    <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                                        {linkCount} links
+                                    </span>
+                                )}
+                            </div>
                         </div>
                         <textarea
                             ref={textareaRef}
                             rows={6}
                             value={form.data.source}
                             onChange={(e) => form.setData('source', e.target.value)}
-                            placeholder={'magnet:?xt=urn:btih:...\nhttps://example.com/archive.zip'}
+                            placeholder={
+                                'magnet:?xt=urn:btih:...\nhttps://www.youtube.com/watch?v=...\nhttps://example.com/archive.zip'
+                            }
                             className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400/70 focus:outline-none focus:ring-2 focus:ring-amber-400/20 resize-y"
                         />
                         <FieldError message={form.errors.source} />
@@ -468,11 +487,60 @@ export default function NewTransferModal({
                     </div>
                 )}
 
-                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/40 px-3.5 py-2.5 space-y-2">
+                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/40 px-3.5 py-2.5 space-y-2.5">
                     <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
                         <Settings2 className="h-3 w-3" />
-                        Post-Download Options
+                        Transfer Options
                     </div>
+
+                    {tab === 'links' && (
+                        <div className="space-y-2">
+                            <label className="flex items-center gap-2.5 text-xs text-zinc-300 select-none cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={form.data.use_ytdlp || detectedMediaLink}
+                                    disabled={detectedMediaLink}
+                                    onChange={(e) => form.setData('use_ytdlp', e.target.checked)}
+                                    className="h-4 w-4 rounded accent-amber-400"
+                                />
+                                <span>
+                                    Download via <code className="font-mono text-zinc-200">yt-dlp</code>{' '}
+                                    <span className="text-zinc-500">
+                                        {detectedMediaLink
+                                            ? '(auto-detected for video/audio URL)'
+                                            : '(for any video/audio page)'}
+                                    </span>
+                                </span>
+                            </label>
+
+                            {showMediaFormat && (
+                                <div className="pl-6 flex flex-wrap items-center gap-1.5">
+                                    {(
+                                        [
+                                            { id: 'best', label: 'Best MP4' },
+                                            { id: '1080p', label: '1080p' },
+                                            { id: '720p', label: '720p' },
+                                            { id: 'audio', label: 'Audio (MP3)' },
+                                        ] as const
+                                    ).map((preset) => (
+                                        <button
+                                            key={preset.id}
+                                            type="button"
+                                            onClick={() => form.setData('media_format', preset.id)}
+                                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                                                form.data.media_format === preset.id
+                                                    ? 'border-amber-400/60 bg-amber-400/15 text-amber-300'
+                                                    : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200'
+                                            }`}
+                                        >
+                                            {preset.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
                     <label className="flex items-center gap-2.5 text-xs text-zinc-300 select-none cursor-pointer">
                         <input
                             type="checkbox"

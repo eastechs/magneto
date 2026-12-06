@@ -13,6 +13,7 @@ import {
     ShieldCheck,
     Trash2,
     Users,
+    Video,
     XCircle,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -335,6 +336,7 @@ function SourceTypePill({ type }: { type: Transfer['source_type'] }) {
         magnet: { icon: Magnet, label: 'Magnet', color: 'text-amber-300 bg-amber-400/10 border-amber-400/20' },
         torrent: { icon: FileArchive, label: 'Torrent', color: 'text-sky-300 bg-sky-400/10 border-sky-400/20' },
         url: { icon: Globe, label: 'URL', color: 'text-emerald-300 bg-emerald-400/10 border-emerald-400/20' },
+        media: { icon: Video, label: 'Media', color: 'text-rose-300 bg-rose-500/10 border-rose-500/20' },
         upload: { icon: FileUp, label: 'Upload', color: 'text-purple-300 bg-purple-400/10 border-purple-400/20' },
     }[type];
 

@@ -29,6 +29,7 @@ const (
 	SourceMagnet  SourceType = "magnet"
 	SourceTorrent SourceType = "torrent"
 	SourceURL     SourceType = "url"
+	SourceMedia   SourceType = "media"
 )
 
 type Request struct {
@@ -36,6 +37,7 @@ type Request struct {
 	SourceType    SourceType
 	Source        string
 	TargetDir     string
+	MediaFormat   string
 	SelectedFiles []string
 }
 
@@ -72,6 +74,7 @@ type Config struct {
 	TorrentPort       int
 	AllowSeeding      bool
 	DownloadLimitKBps int
+	YtdlpBin          string
 }
 
 type MagnetoEngine struct {
@@ -79,6 +82,7 @@ type MagnetoEngine struct {
 	torrentPort       int
 	allowSeeding      bool
 	downloadLimitKBps int
+	ytdlpBin          string
 	httpClient        *http.Client
 
 	mu     sync.Mutex
@@ -91,6 +95,7 @@ func New(cfg Config) *MagnetoEngine {
 		torrentPort:       cfg.TorrentPort,
 		allowSeeding:      cfg.AllowSeeding,
 		downloadLimitKBps: cfg.DownloadLimitKBps,
+		ytdlpBin:          cfg.YtdlpBin,
 		httpClient: &http.Client{
 			Timeout: 0, // Stream large files without a short total timeout...
 			Transport: &http.Transport{
@@ -117,6 +122,8 @@ func (e *MagnetoEngine) Download(ctx context.Context, req Request, onProgress fu
 		return e.downloadTorrent(ctx, req, onProgress)
 	case SourceURL:
 		return e.downloadHTTP(ctx, req, onProgress)
+	case SourceMedia:
+		return e.downloadMedia(ctx, req, onProgress)
 	default:
 		return Result{}, fmt.Errorf("downloader: unsupported source type %q", req.SourceType)
 	}

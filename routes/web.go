@@ -20,6 +20,9 @@ import (
 	"app/handlers/folders"
 	"app/handlers/passwords"
 	"app/handlers/registrations"
+	"app/handlers/rssfeedchecks"
+	"app/handlers/rssfeeds"
+	"app/handlers/rssfeedtoggles"
 	"app/handlers/sessions"
 	"app/handlers/settings"
 	"app/handlers/torrentinspections"
@@ -76,6 +79,15 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/files/zip", filebundles.Show).Name("files.zip")
 		route.Post("/files/zip", filebundles.Store).Name("files.zip.selection")
 		route.Post("/files/extract", fileextractions.Store).Name("files.extract")
+
+		route.Get("/rss", rssfeeds.Index).Name("rss.index")
+		route.Get("/rss/create", rssfeeds.Create).Name("rss.create")
+		route.Post("/rss", rssfeeds.Store).Name("rss.store")
+		route.Get("/rss/{feed}/edit", rssfeeds.Edit).Name("rss.edit")
+		route.Put("/rss/{feed}", rssfeeds.Update).Name("rss.update")
+		route.Delete("/rss/{feed}", rssfeeds.Destroy).Name("rss.destroy")
+		route.Post("/rss/{feed}/check", rssfeedchecks.Store).Name("rss.check")
+		route.Post("/rss/{feed}/toggle", rssfeedtoggles.Store).Name("rss.toggle")
 
 		route.Get("/settings", settings.Show).Name("settings.show")
 		route.Put("/settings/profile", settings.Update).Name("settings.profile")

@@ -472,6 +472,37 @@ func (v *Vault) CheckFreeSpace(minFreeBytes int64) error {
 	return nil
 }
 
+func (v *Vault) PruneOldestUntilFree(relDir string, minFreeBytes int64) (int, error) {
+	if minFreeBytes <= 0 {
+		return 0, nil
+	}
+	if err := v.CheckFreeSpace(minFreeBytes); err == nil {
+		return 0, nil
+	}
+
+	entries, err := v.List(relDir)
+	if err != nil {
+		return 0, err
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].ModTime.Before(entries[j].ModTime)
+	})
+
+	removed := 0
+	for _, entry := range entries {
+		if err := v.Delete(entry.Path); err != nil {
+			continue
+		}
+		removed++
+		if err := v.CheckFreeSpace(minFreeBytes); err == nil {
+			break
+		}
+	}
+
+	return removed, nil
+}
+
 func (v *Vault) EnsureDir(rel string) (string, error) {
 	absPath, _, err := v.Resolve(rel)
 	if err != nil {

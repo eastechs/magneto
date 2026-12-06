@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/downloader"
 	"app/models"
 	"app/services"
 )
@@ -27,6 +28,7 @@ func (f *UpdateProfile) Rules(r *web.Request) (validation.Rules, error) {
 func Show(r *web.Request) *web.Response {
 	svc := services.From(r)
 	stats, _ := svc.Vault.Stats()
+	ytdlp := downloader.ProbeYtdlp(svc.YtdlpBin)
 
 	return inertia.Render("Settings/Index", inertia.Props{
 		"appUrl": r.Root(),
@@ -38,6 +40,9 @@ func Show(r *web.Request) *web.Response {
 			"downloadLimitKbps":  svc.DownloadLimitKBps,
 			"minFreeMb":          svc.MinFreeBytes >> 20,
 			"autoExtractDefault": svc.AutoExtractDefault,
+			"ytdlpAvailable":     ytdlp.Available,
+			"ytdlpVersion":       ytdlp.Version,
+			"ytdlpBinary":        ytdlp.Binary,
 		},
 	})
 }
