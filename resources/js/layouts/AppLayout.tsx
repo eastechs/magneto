@@ -274,7 +274,7 @@ export default function AppLayout({
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-400 text-zinc-950 shadow-sm shadow-accent-500/20">
                         <Magnet className="h-4.5 w-4.5" />
                     </span>
-                    <span className="text-base font-bold tracking-tight text-zinc-50">magneto</span>
+                    <span className="text-base font-bold tracking-tight text-zinc-50">Magneto</span>
                 </Link>
 
                 <form onSubmit={handleSearchSubmit} className="flex-1 max-w-md mx-auto magneto-no-drag">

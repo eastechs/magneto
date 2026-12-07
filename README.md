@@ -4,6 +4,8 @@ A self-hosted, put.io-style download manager built with **Laravel for Go**, **In
 
 Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) onto an isolated local VM or cloud server, scan them for threats, extract archives automatically, and manage everything from a clean dark UI, REST API, or AI assistant.
 
+![Magneto macOS desktop app](resources/images/magneto-screenshot.png)
+
 ---
 
 ## Features
