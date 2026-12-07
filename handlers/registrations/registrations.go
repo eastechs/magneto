@@ -62,11 +62,15 @@ func Store(r *web.Request) *web.Response {
 
 	now := date.Now(r)
 	user := models.User{
-		Name:            form.Name,
-		Email:           form.Email,
-		EmailVerifiedAt: &now,
-		Password:        hashed,
-		Theme:           "orange",
+		Name:              form.Name,
+		Email:             form.Email,
+		EmailVerifiedAt:   &now,
+		Password:          hashed,
+		Theme:             "orange",
+		TrashEnabled:      true,
+		DiskDisplayFormat: "simple",
+		DiskDisplayType:   "free",
+		NotifyOnComplete:  true,
 	}
 	if err := model.Create(r, &user); err != nil {
 		return web.Fail(err)

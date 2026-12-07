@@ -100,6 +100,9 @@ func share(r *web.Request) (inertia.Props, error) {
 			}
 			return active, nil
 		})
+		props["trashCount"] = inertia.Lazy(func(ctx context.Context) (int, error) {
+			return model.Query[models.TrashItem]().WhereEq("user_id", user.ID).Count(ctx)
+		})
 	}
 
 	return props, nil

@@ -45,6 +45,11 @@ export type User = {
     email: string;
     api_token_prefix: string | null;
     theme?: AccentTheme;
+    trash_enabled?: boolean;
+    disk_display_format?: 'simple' | 'detailed';
+    disk_display_type?: 'free' | 'used';
+    notify_on_complete?: boolean;
+    webhook_url?: string | null;
 };
 
 export type TransferStatus =
@@ -117,8 +122,21 @@ export type Breadcrumb = {
 export type DiskStats = {
     storage_path: string;
     used_bytes: number;
+    trash_bytes?: number;
     free_bytes: number;
     total_bytes: number;
+};
+
+export type TrashItem = {
+    id: number;
+    user_id: number;
+    original_path: string;
+    name: string;
+    trash_key: string;
+    is_dir: boolean;
+    size_bytes: number;
+    deleted_at: string;
+    expires_at: string;
 };
 
 export type SharedProps = {
@@ -132,6 +150,7 @@ export type SharedProps = {
     autoExtractDefault?: boolean;
     vaultFolders?: string[];
     activeTransfersCount?: number;
+    trashCount?: number;
     errors?: Record<string, string>;
 };
 
@@ -248,6 +267,7 @@ export type MagnetoDesktopBridge = {
     platform: string;
     setActiveCount: (count: number) => void;
     setTheme?: (theme: AccentTheme) => void;
+    notify?: (payload: { title: string; body: string; route?: string }) => void;
     setApiToken?: (token: string) => Promise<{ ok: boolean; mcpStatus?: { running: boolean; url: string | null } }>;
     openServerSettings: () => void;
     openMcpSettings?: () => void;

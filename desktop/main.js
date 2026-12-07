@@ -472,7 +472,8 @@ function buildMenu() {
                 { label: 'Files', accelerator: 'CmdOrCtrl+1', click: () => navigateTo('/files') },
                 { label: 'Transfers', accelerator: 'CmdOrCtrl+2', click: () => navigateTo('/transfers') },
                 { label: 'RSS Automation', accelerator: 'CmdOrCtrl+3', click: () => navigateTo('/rss') },
-                { label: 'Settings', accelerator: 'CmdOrCtrl+4', click: () => navigateTo('/settings') },
+                { label: 'Trash', accelerator: 'CmdOrCtrl+4', click: () => navigateTo('/trash') },
+                { label: 'Settings', accelerator: 'CmdOrCtrl+5', click: () => navigateTo('/settings') },
                 { type: 'separator' },
                 { role: 'close' },
             ],
@@ -547,6 +548,7 @@ function updateTrayMenu() {
             { label: 'Files', click: () => navigateTo('/files') },
             { label: 'Transfers', click: () => navigateTo('/transfers') },
             { label: 'RSS Automation', click: () => navigateTo('/rss') },
+            { label: 'Trash', click: () => navigateTo('/trash') },
             { type: 'separator' },
             { label: 'AI Agents (MCP Server)…', click: () => openDesktopSettings('mcp') },
             { label: 'Change Server URL…', click: () => openDesktopSettings('settings') },
@@ -566,22 +568,24 @@ function updateTrayMenu() {
 // IPC Handlers
 ipcMain.on('magneto:set-active-count', (_event, count) => {
     const next = Math.max(0, Number(count) || 0);
-    const prev = activeTransfersCount;
     activeTransfersCount = next;
 
     if (process.platform === 'darwin' && app.dock) {
         app.dock.setBadge(next > 0 ? String(next) : '');
     }
     updateTrayMenu();
+});
 
-    if (prev > 0 && next === 0 && Notification.isSupported()) {
-        const note = new Notification({
-            title: 'Magneto',
-            body: 'All active transfers have finished.',
-        });
-        note.on('click', () => navigateTo('/transfers'));
-        note.show();
+ipcMain.on('magneto:notify', (_event, payload) => {
+    if (!Notification.isSupported()) {
+        return;
     }
+    const title = String(payload?.title || 'Magneto').slice(0, 120);
+    const body = String(payload?.body || '').slice(0, 300);
+    const route = typeof payload?.route === 'string' && payload.route.startsWith('/') ? payload.route : '/transfers';
+    const note = new Notification({ title, body });
+    note.on('click', () => navigateTo(route));
+    note.show();
 });
 
 ipcMain.on('magneto:open-server-settings', () => {

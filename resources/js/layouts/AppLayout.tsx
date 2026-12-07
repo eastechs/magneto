@@ -10,6 +10,7 @@ import {
     Search,
     Settings,
     Shield,
+    Trash2,
     X,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -26,7 +27,7 @@ export default function AppLayout({
     initialMagnetSource = '',
     children,
 }: {
-    activeNav: 'files' | 'transfers' | 'rss' | 'settings';
+    activeNav: 'files' | 'transfers' | 'rss' | 'trash' | 'settings';
     currentFolder?: string;
     initialSearch?: string;
     externalNewTransferOpen?: boolean;
@@ -39,6 +40,7 @@ export default function AppLayout({
     const storage = page.props.storage;
     const scannerEngine = page.props.scannerEngine;
     const activeCount = page.props.activeTransfersCount ?? 0;
+    const trashCount = page.props.trashCount ?? 0;
 
     const rawToast = page.flash?.toast;
     const toastMessage = typeof rawToast === 'string' ? rawToast : null;
@@ -59,6 +61,108 @@ export default function AppLayout({
     useEffect(() => {
         desktop?.setActiveCount(activeCount);
     }, [desktop, activeCount]);
+
+    // Watch for newly completed/failed/quarantined transfers across all pages and fire native OS notifications...
+    useEffect(() => {
+        if (!user || user.notify_on_complete === false) {
+            return;
+        }
+        const storageKey = 'magneto.notified_transfers';
+        const readSeen = (): Set<string> => {
+            try {
+                const raw = sessionStorage.getItem(storageKey);
+                return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+            } catch {
+                return new Set();
+            }
+        };
+        const writeSeen = (set: Set<string>) => {
+            try {
+                sessionStorage.setItem(storageKey, JSON.stringify(Array.from(set).slice(-50)));
+            } catch {
+                // Ignore storage errors
+            }
+        };
+
+        let cancelled = false;
+        let initialized = sessionStorage.getItem(storageKey) !== null;
+
+        async function pollSummary() {
+            try {
+                const res = await fetch('/transfers/summary', { headers: { Accept: 'application/json' } });
+                if (!res.ok || cancelled) return;
+                const data = (await res.json()) as {
+                    active_count?: number;
+                    recent_finished?: Array<{
+                        id: number;
+                        name: string;
+                        status: string;
+                        total_bytes: number;
+                        scan_engine?: string | null;
+                        error_message?: string | null;
+                        updated_at: string;
+                    }>;
+                };
+                if (typeof data.active_count === 'number') {
+                    desktop?.setActiveCount(data.active_count);
+                }
+                const finished = data.recent_finished ?? [];
+                const seen = readSeen();
+
+                if (!initialized) {
+                    for (const t of finished) {
+                        seen.add(`${t.id}:${t.status}:${t.updated_at}`);
+                    }
+                    writeSeen(seen);
+                    initialized = true;
+                    return;
+                }
+
+                let changed = false;
+                for (const t of finished) {
+                    const key = `${t.id}:${t.status}:${t.updated_at}`;
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    changed = true;
+
+                    let title = 'Transfer complete';
+                    let body = `${t.name}${t.total_bytes > 0 ? ` (${formatBytes(t.total_bytes)})` : ''}`;
+                    let route = '/files';
+                    if (t.status === 'quarantined') {
+                        title = 'Threat quarantined';
+                        body = `${t.name} was quarantined${t.scan_engine ? ` by ${t.scan_engine}` : ''}.`;
+                        route = '/transfers';
+                    } else if (t.status === 'failed') {
+                        title = 'Transfer failed';
+                        body = t.error_message ? `${t.name} — ${t.error_message}` : t.name;
+                        route = '/transfers';
+                    }
+
+                    if (desktop?.notify) {
+                        desktop.notify({ title, body, route });
+                    } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                        new Notification(title, { body });
+                    }
+                }
+                if (changed) {
+                    writeSeen(seen);
+                }
+            } catch {
+                // Ignore transient network errors while VM/server restarts
+            }
+        }
+
+        void pollSummary();
+        const intervalMs = activeCount > 0 ? 4000 : 15000;
+        const timer = window.setInterval(() => {
+            void pollSummary();
+        }, intervalMs);
+
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+        };
+    }, [user?.id, user?.notify_on_complete, activeCount, desktop]);
 
     useEffect(() => {
         if (!desktop?.isDesktop) {
@@ -141,10 +245,20 @@ export default function AppLayout({
 
     const visibleToast = toastMessage && dismissedToast !== toastMessage ? toastMessage : null;
 
-    const usedPercent =
-        storage && storage.total_bytes > 0
-            ? Math.min(100, Math.round(((storage.total_bytes - storage.free_bytes) / storage.total_bytes) * 100))
-            : 0;
+    const diskTotal = storage?.total_bytes ?? 0;
+    const diskFree = storage?.free_bytes ?? 0;
+    const diskUsedTotal = Math.max(0, diskTotal - diskFree);
+    const vaultUsed = storage?.used_bytes ?? 0;
+    const trashUsed = storage?.trash_bytes ?? 0;
+    const usedPercent = diskTotal > 0 ? Math.min(100, Math.round((diskUsedTotal / diskTotal) * 100)) : 0;
+    const vaultPercent = diskTotal > 0 ? Math.min(100, (vaultUsed / diskTotal) * 100) : 0;
+    const trashPercent = diskTotal > 0 ? Math.min(100 - vaultPercent, (trashUsed / diskTotal) * 100) : 0;
+    const otherPercent = Math.max(
+        0,
+        Math.min(100 - vaultPercent - trashPercent, usedPercent - vaultPercent - trashPercent),
+    );
+    const diskDisplayFormat = user?.disk_display_format === 'detailed' ? 'detailed' : 'simple';
+    const diskDisplayType = user?.disk_display_type === 'used' ? 'used' : 'free';
 
     return (
         <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
@@ -238,6 +352,24 @@ export default function AppLayout({
                             RSS Automation
                         </Link>
                         <Link
+                            href="/trash"
+                            className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                                activeNav === 'trash'
+                                    ? 'bg-zinc-800/90 text-accent-300'
+                                    : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
+                            }`}
+                        >
+                            <span className="inline-flex items-center gap-2.5">
+                                <Trash2 className="h-4 w-4" />
+                                Trash
+                            </span>
+                            {trashCount > 0 && (
+                                <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-300">
+                                    {trashCount}
+                                </span>
+                            )}
+                        </Link>
+                        <Link
                             href="/settings"
                             className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
                                 activeNav === 'settings'
@@ -258,20 +390,71 @@ export default function AppLayout({
                                         <HardDrive className="h-3.5 w-3.5 text-accent-400" />
                                         Vault
                                     </span>
-                                    <span>{formatBytes(storage.used_bytes)}</span>
+                                    <span>
+                                        {diskDisplayFormat === 'detailed' ? `${usedPercent}%` : formatBytes(vaultUsed)}
+                                    </span>
                                 </div>
-                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                                    <div
-                                        className="h-full rounded-full bg-accent-400 transition-all"
-                                        style={{ width: `${usedPercent}%` }}
-                                    />
+                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800 flex">
+                                    {diskDisplayFormat === 'detailed' ? (
+                                        <>
+                                            <div
+                                                className="h-full bg-accent-400 transition-all"
+                                                style={{ width: `${vaultPercent}%` }}
+                                                title={`Vault files: ${formatBytes(vaultUsed)}`}
+                                            />
+                                            <div
+                                                className="h-full bg-zinc-500 transition-all"
+                                                style={{ width: `${trashPercent}%` }}
+                                                title={`Trash: ${formatBytes(trashUsed)}`}
+                                            />
+                                            <div
+                                                className="h-full bg-zinc-700 transition-all"
+                                                style={{ width: `${otherPercent}%` }}
+                                                title="System / other"
+                                            />
+                                        </>
+                                    ) : (
+                                        <div
+                                            className="h-full rounded-full bg-accent-400 transition-all"
+                                            style={{ width: `${usedPercent}%` }}
+                                        />
+                                    )}
                                 </div>
                                 <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500">
-                                    <span>{formatBytes(storage.free_bytes)} free</span>
-                                    <Link href="/settings" title="Server settings" className="hover:text-zinc-300">
+                                    <span>
+                                        {diskDisplayType === 'used'
+                                            ? `${formatBytes(diskUsedTotal)} of ${formatBytes(diskTotal)} used`
+                                            : `${formatBytes(diskFree)} of ${formatBytes(diskTotal)} free`}
+                                    </span>
+                                    <Link href="/settings" title="Storage settings" className="hover:text-zinc-300">
                                         <Settings className="h-3 w-3" />
                                     </Link>
                                 </div>
+                                {diskDisplayFormat === 'detailed' && (
+                                    <div className="mt-2 pt-2 border-t border-zinc-800/70 space-y-1 text-[11px] text-zinc-400">
+                                        <div className="flex items-center justify-between">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                <span className="h-2 w-2 rounded-full bg-accent-400" />
+                                                Files
+                                            </span>
+                                            <span className="text-zinc-300">{formatBytes(vaultUsed)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                <span className="h-2 w-2 rounded-full bg-zinc-500" />
+                                                Trash
+                                            </span>
+                                            <span className="text-zinc-300">{formatBytes(trashUsed)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                <span className="h-2 w-2 rounded-full bg-zinc-800 border border-zinc-700" />
+                                                Free
+                                            </span>
+                                            <span className="text-zinc-300">{formatBytes(diskFree)}</span>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         )}
 

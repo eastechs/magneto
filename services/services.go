@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"net/http"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -17,6 +19,7 @@ type Services struct {
 	Downloader         downloader.Engine
 	Scanner            scanner.Scanner
 	RSS                *rss.Client
+	WebhookHTTP        *http.Client
 	AutoExtractDefault bool
 	TorrentPort        int
 	AllowSeeding       bool
@@ -54,6 +57,7 @@ func New(env *config.Env, app *laravel.App) Services {
 			VirusTotalAPIKey: env.String("MAGNETO_VIRUSTOTAL_API_KEY", ""),
 		}),
 		RSS:                rss.NewClient(),
+		WebhookHTTP:        &http.Client{Timeout: 10 * time.Second},
 		AutoExtractDefault: env.Bool("MAGNETO_AUTO_EXTRACT_DEFAULT", true),
 		TorrentPort:        torrentPort,
 		AllowSeeding:       allowSeeding,

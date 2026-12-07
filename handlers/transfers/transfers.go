@@ -60,6 +60,44 @@ func Index(r *web.Request) *web.Response {
 	})
 }
 
+func Summary(r *web.Request) *web.Response {
+	user := models.CurrentUser(r)
+	all, err := model.Query[models.Transfer]().
+		WhereEq("user_id", user.ID).
+		Latest("updated_at").
+		OrderByDesc("id").
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	activeCount := 0
+	var recentFinished []map[string]any
+	for i := range all {
+		t := &all[i]
+		if t.IsActive() {
+			activeCount++
+			continue
+		}
+		if len(recentFinished) < 10 && (t.Status == models.TransferCompleted || t.Status == models.TransferFailed || t.Status == models.TransferQuarantined) {
+			recentFinished = append(recentFinished, map[string]any{
+				"id":            t.ID,
+				"name":          t.Name,
+				"status":        t.Status,
+				"total_bytes":   t.TotalBytes,
+				"scan_engine":   t.ScanEngine,
+				"error_message": t.ErrorMessage,
+				"updated_at":    t.UpdatedAt,
+			})
+		}
+	}
+
+	return web.JSON(map[string]any{
+		"active_count":    activeCount,
+		"recent_finished": recentFinished,
+	})
+}
+
 func Store(r *web.Request) *web.Response {
 	form, err := r.Bind[CreateTransfer]()
 	if err != nil {

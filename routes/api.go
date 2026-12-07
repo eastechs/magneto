@@ -21,6 +21,7 @@ import (
 	"app/handlers/transferretries"
 	"app/handlers/transfers"
 	"app/handlers/transferscans"
+	"app/handlers/trash"
 )
 
 func API(route *routing.Router, cfg *config.Config) {
@@ -50,6 +51,11 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Delete("/rss/{feed}", rssfeeds.Destroy)
 		route.Post("/rss/{feed}/check", rssfeedchecks.Store)
 		route.Post("/rss/{feed}/toggle", rssfeedtoggles.Store)
+
+		route.Get("/trash", trash.Index)
+		route.Post("/trash/{item}/restore", trash.Restore)
+		route.Delete("/trash/{item}", trash.Destroy)
+		route.Post("/trash/empty", trash.Empty)
 	})
 }
 

@@ -11,6 +11,9 @@ const api = {
     setTheme(theme) {
         ipcRenderer.send('magneto:set-theme', String(theme || 'orange'));
     },
+    notify(payload) {
+        ipcRenderer.send('magneto:notify', payload);
+    },
     setApiToken(token) {
         return ipcRenderer.invoke('magneto:set-api-token', String(token || ''));
     },

@@ -19,6 +19,7 @@ import (
 	"app/handlers/fileshares"
 	"app/handlers/folders"
 	"app/handlers/passwords"
+	"app/handlers/preferences"
 	"app/handlers/registrations"
 	"app/handlers/rssfeedchecks"
 	"app/handlers/rssfeeds"
@@ -31,6 +32,7 @@ import (
 	"app/handlers/transferretries"
 	"app/handlers/transfers"
 	"app/handlers/transferscans"
+	"app/handlers/trash"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -57,6 +59,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/logout", sessions.Destroy).Name("logout")
 
 		route.Get("/transfers", transfers.Index).Name("dashboard")
+		route.Get("/transfers/summary", transfers.Summary).Name("transfers.summary")
 		route.Post("/transfers", transfers.Store).
 			Limits(web.Limits{Uploads: 512 << 20}).
 			Name("transfers.store")
@@ -90,9 +93,16 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/rss/{feed}/check", rssfeedchecks.Store).Name("rss.check")
 		route.Post("/rss/{feed}/toggle", rssfeedtoggles.Store).Name("rss.toggle")
 
+		route.Get("/trash", trash.Index).Name("trash.index")
+		route.Post("/trash/{item}/restore", trash.Restore).Name("trash.restore")
+		route.Delete("/trash/{item}", trash.Destroy).Name("trash.destroy")
+		route.Post("/trash/empty", trash.Empty).Name("trash.empty")
+
 		route.Get("/settings", settings.Show).Name("settings.show")
 		route.Put("/settings/profile", settings.Update).Name("settings.profile")
 		route.Put("/settings/theme", themes.Update).Name("settings.theme")
+		route.Put("/settings/preferences", preferences.Update).Name("settings.preferences")
+		route.Post("/settings/webhook/test", preferences.TestWebhook).Name("settings.webhook.test")
 		route.Put("/settings/password", passwords.Update).Name("settings.password")
 		route.Post("/settings/logout-others", passwords.LogoutOthers).Name("settings.logout-others")
 		route.Post("/settings/api-token", apitokens.Store).Name("settings.api-token.store")

@@ -30,8 +30,12 @@ func Show(r *web.Request) *web.Response {
 	stats, _ := svc.Vault.Stats()
 	ytdlp := downloader.ProbeYtdlp(svc.YtdlpBin)
 
+	user := models.CurrentUser(r)
+	hasWebhookSecret := user != nil && user.WebhookSecret != nil && *user.WebhookSecret != ""
+
 	return inertia.Render("Settings/Index", inertia.Props{
-		"appUrl": r.Root(),
+		"appUrl":           r.Root(),
+		"hasWebhookSecret": hasWebhookSecret,
 		"server": map[string]any{
 			"storagePath":        stats.StoragePath,
 			"scannerEngine":      svc.Scanner.Name(),

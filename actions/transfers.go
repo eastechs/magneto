@@ -172,7 +172,11 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 	}
 	if transfer.ScanStatus == models.ScanInfected {
 		transfer.Status = models.TransferQuarantined
-		return model.Save(ctx, &transfer)
+		if err := model.Save(ctx, &transfer); err != nil {
+			return err
+		}
+		DispatchTransferWebhook(ctx, &transfer)
+		return nil
 	}
 
 	// Step 3: Auto-extract archives if enabled...
@@ -215,7 +219,11 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 							}
 							if transfer.ScanStatus == models.ScanInfected {
 								transfer.Status = models.TransferQuarantined
-								return model.Save(ctx, &transfer)
+								if err := model.Save(ctx, &transfer); err != nil {
+									return err
+								}
+								DispatchTransferWebhook(ctx, &transfer)
+								return nil
 							}
 						}
 					}
@@ -240,7 +248,11 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 	transfer.DownloadSpeed = 0
 	transfer.CompletedAt = &now
 
-	return model.Save(ctx, &transfer)
+	if err := model.Save(ctx, &transfer); err != nil {
+		return err
+	}
+	DispatchTransferWebhook(ctx, &transfer)
+	return nil
 }
 
 func ScanTransfer(ctx context.Context, transfer *models.Transfer) error {
@@ -364,7 +376,11 @@ func markFailed(ctx context.Context, transfer *models.Transfer, err error) error
 	transfer.Peers = 0
 	transfer.ErrorMessage = &msg
 
-	return model.Save(ctx, transfer)
+	if err := model.Save(ctx, transfer); err != nil {
+		return err
+	}
+	DispatchTransferWebhook(ctx, transfer)
+	return nil
 }
 
 func markCancelled(ctx context.Context, transfer *models.Transfer) error {

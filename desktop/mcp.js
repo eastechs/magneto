@@ -332,6 +332,30 @@ function createMagnetoMcpServer(deps) {
         wrap(({ feed_id }) => api('DELETE', `/api/rss/${feed_id}`)),
     );
 
+    // --- Trash ---
+    server.tool(
+        'magneto_list_trash',
+        'List files and folders currently in Magneto Trash (kept for 14 days before permanent purge).',
+        {},
+        wrap(() => api('GET', '/api/trash')),
+    );
+
+    server.tool(
+        'magneto_restore_trash',
+        'Restore a deleted file or folder from Magneto Trash back to the vault.',
+        {
+            item_id: z.number().int().positive().describe('Numeric ID of the trash item.'),
+        },
+        wrap(({ item_id }) => api('POST', `/api/trash/${item_id}/restore`, {})),
+    );
+
+    server.tool(
+        'magneto_empty_trash',
+        'Permanently delete all items currently in Magneto Trash.',
+        {},
+        wrap(() => api('POST', '/api/trash/empty', {})),
+    );
+
     return server;
 }
 

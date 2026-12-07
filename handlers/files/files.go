@@ -9,19 +9,24 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/inertia"
+	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/models"
 	"app/services"
 	"app/vault"
 )
 
 type BrowseQuery struct {
-	Path string `json:"path"`
-	Q    string `json:"q"`
-	Sort string `json:"sort"`
-	Dir  string `json:"dir"`
+	Path      string `json:"path"`
+	Q         string `json:"q"`
+	Sort      string `json:"sort"`
+	Dir       string `json:"dir"`
+	Permanent bool   `json:"permanent"`
 }
 
 type DeleteFiles struct {
@@ -133,6 +138,8 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	svc := services.From(r)
+	user := models.CurrentUser(r)
+	useTrash := user != nil && user.TrashEnabled && !query.Permanent
 	var redirectParent string
 	deleted := 0
 
@@ -141,15 +148,45 @@ func Destroy(r *web.Request) *web.Response {
 		if norm == "" || strings.HasPrefix(norm, "..") {
 			return web.Invalid("path", "Cannot delete the storage root.")
 		}
-		if err := svc.Vault.Delete(norm); err != nil {
-			if errors.Is(err, vault.ErrNotFound) {
-				if len(paths) == 1 {
-					return web.Abort(http.StatusNotFound)
+
+		if useTrash {
+			entry, err := svc.Vault.MoveToTrash(norm)
+			if err != nil {
+				if errors.Is(err, vault.ErrNotFound) {
+					if len(paths) == 1 {
+						return web.Abort(http.StatusNotFound)
+					}
+					continue
 				}
-				continue
+				return web.Fail(err)
 			}
-			return web.Fail(err)
+			now := date.Now(r)
+			record := models.TrashItem{
+				UserID:       user.ID,
+				OriginalPath: entry.OriginalPath,
+				Name:         entry.Name,
+				TrashKey:     entry.TrashKey,
+				IsDir:        entry.IsDir,
+				SizeBytes:    entry.SizeBytes,
+				DeletedAt:    now,
+				ExpiresAt:    now.Add(14 * 24 * time.Hour),
+			}
+			if err := model.Create(r, &record); err != nil {
+				_, _ = svc.Vault.RestoreFromTrash(entry.TrashKey, entry.OriginalPath)
+				return web.Fail(err)
+			}
+		} else {
+			if err := svc.Vault.Delete(norm); err != nil {
+				if errors.Is(err, vault.ErrNotFound) {
+					if len(paths) == 1 {
+						return web.Abort(http.StatusNotFound)
+					}
+					continue
+				}
+				return web.Fail(err)
+			}
 		}
+
 		if deleted == 0 {
 			redirectParent = parentPath(norm)
 		}
@@ -157,13 +194,21 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		return web.JSON(map[string]any{"deleted": deleted})
+		return web.JSON(map[string]any{"deleted": deleted, "trashed": useTrash})
 	}
 
-	if deleted == 1 {
-		inertia.Flash(r, "toast", fmt.Sprintf("Deleted %q.", path.Base(vault.NormalizeRel(paths[0]))))
+	if useTrash {
+		if deleted == 1 {
+			inertia.Flash(r, "toast", fmt.Sprintf("Moved %q to Trash (kept for 14 days).", path.Base(vault.NormalizeRel(paths[0]))))
+		} else {
+			inertia.Flash(r, "toast", fmt.Sprintf("Moved %d items to Trash (kept for 14 days).", deleted))
+		}
 	} else {
-		inertia.Flash(r, "toast", fmt.Sprintf("Deleted %d items.", deleted))
+		if deleted == 1 {
+			inertia.Flash(r, "toast", fmt.Sprintf("Permanently deleted %q.", path.Base(vault.NormalizeRel(paths[0]))))
+		} else {
+			inertia.Flash(r, "toast", fmt.Sprintf("Permanently deleted %d items.", deleted))
+		}
 	}
 
 	if redirectParent != "" {

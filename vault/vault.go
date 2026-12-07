@@ -3,6 +3,8 @@ package vault
 import (
 	"archive/zip"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -46,8 +48,17 @@ type Entry struct {
 type DiskStats struct {
 	StoragePath string `json:"storage_path"`
 	UsedBytes   int64  `json:"used_bytes"`
+	TrashBytes  int64  `json:"trash_bytes"`
 	FreeBytes   int64  `json:"free_bytes"`
 	TotalBytes  int64  `json:"total_bytes"`
+}
+
+type TrashEntry struct {
+	TrashKey     string
+	OriginalPath string
+	Name         string
+	IsDir        bool
+	SizeBytes    int64
 }
 
 type Vault struct {
@@ -524,6 +535,7 @@ func (v *Vault) Stats() (DiskStats, error) {
 	stats := DiskStats{
 		StoragePath: absRoot,
 		UsedBytes:   dirSize(absRoot),
+		TrashBytes:  rawDirSize(filepath.Join(absRoot, ".magneto-trash")),
 	}
 
 	var fsStat syscall.Statfs_t
@@ -1071,4 +1083,177 @@ func dirSize(root string) int64 {
 	})
 
 	return total
+}
+
+func rawDirSize(root string) int64 {
+	var total int64
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+func (v *Vault) MoveToTrash(rel string) (TrashEntry, error) {
+	absPath, norm, err := v.Resolve(rel)
+	if err != nil {
+		return TrashEntry{}, err
+	}
+	if norm == "" {
+		return TrashEntry{}, ErrInvalidPath
+	}
+
+	info, err := os.Lstat(absPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return TrashEntry{}, ErrNotFound
+		}
+		return TrashEntry{}, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return TrashEntry{}, ErrInvalidPath
+	}
+
+	size := info.Size()
+	if info.IsDir() {
+		size = rawDirSize(absPath)
+	}
+
+	trashDir, err := v.InternalDir(".magneto-trash")
+	if err != nil {
+		return TrashEntry{}, err
+	}
+
+	var rnd [12]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return TrashEntry{}, err
+	}
+	key := hex.EncodeToString(rnd[:])
+	dst := filepath.Join(trashDir, key)
+
+	if err := os.Rename(absPath, dst); err != nil {
+		return TrashEntry{}, fmt.Errorf("move to trash: %w", err)
+	}
+
+	return TrashEntry{
+		TrashKey:     key,
+		OriginalPath: norm,
+		Name:         path.Base(norm),
+		IsDir:        info.IsDir(),
+		SizeBytes:    size,
+	}, nil
+}
+
+func (v *Vault) RestoreFromTrash(trashKey, originalRel string) (string, error) {
+	if !isSafeTrashKey(trashKey) {
+		return "", ErrInvalidPath
+	}
+
+	trashDir, err := v.InternalDir(".magneto-trash")
+	if err != nil {
+		return "", err
+	}
+	src := filepath.Join(trashDir, trashKey)
+	if _, err := os.Lstat(src); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+
+	norm := NormalizeRel(originalRel)
+	if norm == "" || strings.HasPrefix(norm, "..") {
+		norm = "restored-" + trashKey[:8]
+	}
+
+	parent := path.Dir(norm)
+	if parent == "." {
+		parent = ""
+	}
+	if parent != "" {
+		if _, err := v.EnsureDir(parent); err != nil {
+			return "", err
+		}
+	}
+
+	targetRel := v.uniqueRestorePath(norm)
+	absTarget, _, err := v.Resolve(targetRel)
+	if err != nil {
+		return "", err
+	}
+
+	if err := os.Rename(src, absTarget); err != nil {
+		return "", fmt.Errorf("restore from trash: %w", err)
+	}
+
+	return targetRel, nil
+}
+
+func (v *Vault) DeleteFromTrash(trashKey string) error {
+	if !isSafeTrashKey(trashKey) {
+		return ErrInvalidPath
+	}
+	trashDir, err := v.InternalDir(".magneto-trash")
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Join(trashDir, trashKey))
+}
+
+func (v *Vault) EmptyTrash() error {
+	trashDir, err := v.InternalDir(".magneto-trash")
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(trashDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		_ = os.RemoveAll(filepath.Join(trashDir, entry.Name()))
+	}
+	return nil
+}
+
+func isSafeTrashKey(key string) bool {
+	if len(key) < 8 || len(key) > 128 {
+		return false
+	}
+	for _, ch := range key {
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F') || ch == '-' || ch == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (v *Vault) uniqueRestorePath(rel string) string {
+	abs, _, err := v.Resolve(rel)
+	if err == nil {
+		if _, statErr := os.Stat(abs); errors.Is(statErr, os.ErrNotExist) {
+			return rel
+		}
+	}
+	dir := path.Dir(rel)
+	base := path.Base(rel)
+	ext := path.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	for i := 2; i < 1000; i++ {
+		candidate := fmt.Sprintf("%s (%d)%s", stem, i, ext)
+		if dir != "." && dir != "" {
+			candidate = dir + "/" + candidate
+		}
+		abs, _, err := v.Resolve(candidate)
+		if err == nil {
+			if _, statErr := os.Stat(abs); errors.Is(statErr, os.ErrNotExist) {
+				return candidate
+			}
+		}
+	}
+	return rel
 }
