@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';"
+        />
+        <title>Magneto</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            html,
+            body {
+                margin: 0;
+                padding: 0;
+                height: 100%;
+                background: #09090b;
+                color: #f4f4f5;
+                font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+                -webkit-font-smoothing: antialiased;
+                user-select: none;
+            }
+            .titlebar {
+                position: fixed;
+                inset: 0 0 auto 0;
+                height: 44px;
+                -webkit-app-region: drag;
+            }
+            .wrap {
+                min-height: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 48px 24px 24px;
+            }
+            .card {
+                width: 100%;
+                max-width: 440px;
+                background: #18181b;
+                border: 1px solid #27272a;
+                border-radius: 16px;
+                padding: 28px;
+                box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+            }
+            .brand {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                margin-bottom: 18px;
+            }
+            .badge {
+                width: 40px;
+                height: 40px;
+                border-radius: 10px;
+                background: #fbbf24;
+                color: #09090b;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-weight: 800;
+                font-size: 20px;
+            }
+            h1 {
+                margin: 0;
+                font-size: 18px;
+                font-weight: 600;
+                letter-spacing: -0.01em;
+            }
+            .sub {
+                margin: 2px 0 0;
+                font-size: 12px;
+                color: #a1a1aa;
+            }
+            .status {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 12px 14px;
+                border-radius: 10px;
+                background: rgba(9, 9, 11, 0.65);
+                border: 1px solid #27272a;
+                font-size: 13px;
+                color: #d4d4d8;
+                margin-bottom: 18px;
+            }
+            .dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 999px;
+                background: #fbbf24;
+                flex-shrink: 0;
+                animation: pulse 1.4s ease-in-out infinite;
+            }
+            .dot.ok {
+                background: #34d399;
+                animation: none;
+            }
+            .dot.err {
+                background: #f87171;
+                animation: none;
+            }
+            @keyframes pulse {
+                0%,
+                100% {
+                    opacity: 1;
+                    transform: scale(1);
+                }
+                50% {
+                    opacity: 0.45;
+                    transform: scale(0.85);
+                }
+            }
+            label {
+                display: block;
+                font-size: 12px;
+                font-weight: 500;
+                color: #d4d4d8;
+                margin-bottom: 6px;
+            }
+            input[type='text'],
+            input[type='url'] {
+                width: 100%;
+                background: #09090b;
+                border: 1px solid #27272a;
+                border-radius: 9px;
+                color: #f4f4f5;
+                padding: 9px 12px;
+                font-size: 13px;
+                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                outline: none;
+                margin-bottom: 14px;
+            }
+            input:focus {
+                border-color: rgba(251, 191, 36, 0.7);
+                box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.16);
+            }
+            .check {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 12px;
+                color: #a1a1aa;
+                margin-bottom: 18px;
+                cursor: pointer;
+            }
+            .check input {
+                accent-color: #fbbf24;
+                width: 14px;
+                height: 14px;
+            }
+            .actions {
+                display: flex;
+                gap: 10px;
+                flex-wrap: wrap;
+            }
+            button {
+                appearance: none;
+                border: 0;
+                border-radius: 9px;
+                padding: 9px 14px;
+                font-size: 13px;
+                font-weight: 600;
+                cursor: pointer;
+                transition:
+                    background 120ms ease,
+                    opacity 120ms ease;
+            }
+            button:disabled {
+                opacity: 0.55;
+                cursor: default;
+            }
+            .btn-primary {
+                background: #fbbf24;
+                color: #09090b;
+                flex: 1;
+            }
+            .btn-primary:hover:not(:disabled) {
+                background: #fcd34d;
+            }
+            .btn-secondary {
+                background: #27272a;
+                color: #f4f4f5;
+            }
+            .btn-secondary:hover:not(:disabled) {
+                background: #3f3f46;
+            }
+            .note {
+                margin-top: 14px;
+                font-size: 11px;
+                color: #71717a;
+                line-height: 1.5;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="titlebar"></div>
+        <div class="wrap">
+            <div class="card">
+                <div class="brand">
+                    <div class="badge">U</div>
+                    <div>
+                        <h1>Magneto Desktop</h1>
+                        <p class="sub" id="subtitle">Connecting to your Magneto server…</p>
+                    </div>
+                </div>
+
+                <div class="status">
+                    <span class="dot" id="dot"></span>
+                    <span id="statusText">Checking server health…</span>
+                </div>
+
+                <form id="configForm">
+                    <label for="serverUrl">Server URL</label>
+                    <input id="serverUrl" type="url" required placeholder="http://localhost:8000" />
+
+                    <label for="vmName">VMPal VM Name (for auto-start on localhost)</label>
+                    <input id="vmName" type="text" placeholder="Magneto" />
+
+                    <label class="check">
+                        <input id="autoStartVm" type="checkbox" />
+                        <span>Auto-start VMPal VM in background if offline</span>
+                    </label>
+
+                    <div class="actions">
+                        <button type="submit" class="btn-primary" id="connectBtn">Save &amp; Connect</button>
+                        <button type="button" class="btn-secondary" id="startVmBtn">Start VM</button>
+                    </div>
+                </form>
+
+                <p class="note">
+                    Defaults to your isolated VMPal VM at <code>http://localhost:8000</code>. You can switch to a
+                    Droplet or Tailscale URL anytime from <strong>Magneto → Change Server URL…</strong>.
+                </p>
+            </div>
+        </div>
+
+        <script>
+            const desktop = window.magnetoDesktop;
+            const params = new URLSearchParams(window.location.search);
+            const settingsMode = params.get('mode') === 'settings';
+
+            const dot = document.getElementById('dot');
+            const statusText = document.getElementById('statusText');
+            const subtitle = document.getElementById('subtitle');
+            const serverInput = document.getElementById('serverUrl');
+            const vmInput = document.getElementById('vmName');
+            const autoStartInput = document.getElementById('autoStartVm');
+            const startVmBtn = document.getElementById('startVmBtn');
+            const connectBtn = document.getElementById('connectBtn');
+
+            let pollTimer = null;
+            let autoStartAttempted = false;
+
+            function setStatus(text, state) {
+                statusText.textContent = text;
+                dot.className = 'dot' + (state ? ' ' + state : '');
+            }
+
+            async function checkAndConnect(allowAutoStart) {
+                const url = serverInput.value.trim();
+                if (!url) return;
+
+                const ok = await desktop.checkHealth(url);
+                if (ok) {
+                    setStatus('Connected! Opening Magneto…', 'ok');
+                    clearInterval(pollTimer);
+                    if (!settingsMode) {
+                        await desktop.connectNow();
+                    }
+                    return;
+                }
+
+                if (allowAutoStart && !autoStartAttempted && autoStartInput.checked && isLocalUrl(url)) {
+                    autoStartAttempted = true;
+                    await triggerStartVm();
+                    return;
+                }
+
+                setStatus(`Waiting for ${url}…`, '');
+            }
+
+            function isLocalUrl(raw) {
+                try {
+                    const u = new URL(raw);
+                    return u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+                } catch {
+                    return false;
+                }
+            }
+
+            async function triggerStartVm() {
+                const vmName = vmInput.value.trim() || 'Magneto';
+                startVmBtn.disabled = true;
+                setStatus(`Starting VMPal VM “${vmName}”…`, '');
+                const res = await desktop.startVm(vmName);
+                startVmBtn.disabled = false;
+                if (res.ok) {
+                    setStatus(`VM “${vmName}” starting — waiting for Magneto to respond…`, '');
+                } else {
+                    setStatus(res.message || 'Could not start VM automatically. Open VMPal to start it.', 'err');
+                }
+            }
+
+            startVmBtn.addEventListener('click', () => {
+                void triggerStartVm();
+            });
+
+            document.getElementById('configForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                connectBtn.disabled = true;
+                const res = await desktop.saveConfig({
+                    serverUrl: serverInput.value.trim(),
+                    vmName: vmInput.value.trim() || 'Magneto',
+                    autoStartVm: autoStartInput.checked,
+                });
+                connectBtn.disabled = false;
+                if (!res.ok) {
+                    setStatus(res.message || 'Invalid server URL', 'err');
+                    return;
+                }
+                setStatus(`Connecting to ${res.config.serverUrl}…`, '');
+                const ok = await desktop.checkHealth(res.config.serverUrl);
+                if (ok) {
+                    await desktop.connectNow();
+                } else {
+                    setStatus(`Saved. Waiting for ${res.config.serverUrl}…`, '');
+                    startPolling();
+                }
+            });
+
+            function startPolling() {
+                clearInterval(pollTimer);
+                pollTimer = setInterval(() => {
+                    if (!settingsMode) {
+                        void checkAndConnect(false);
+                    }
+                }, 2000);
+            }
+
+            async function init() {
+                const cfg = await desktop.getConfig();
+                serverInput.value = cfg.serverUrl;
+                vmInput.value = cfg.vmName;
+                autoStartInput.checked = Boolean(cfg.autoStartVm);
+
+                if (settingsMode) {
+                    subtitle.textContent = 'Server & VM connection settings';
+                    const ok = await desktop.checkHealth(cfg.serverUrl);
+                    setStatus(
+                        ok ? `Online at ${cfg.serverUrl}` : `Not reachable at ${cfg.serverUrl}`,
+                        ok ? 'ok' : 'err',
+                    );
+                    return;
+                }
+
+                await checkAndConnect(true);
+                startPolling();
+            }
+
+            void init();
+        </script>
+    </body>
+</html>

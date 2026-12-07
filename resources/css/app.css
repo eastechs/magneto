@@ -16,3 +16,11 @@
 html {
     color-scheme: dark;
 }
+
+.magneto-drag {
+    -webkit-app-region: drag;
+}
+
+.magneto-no-drag {
+    -webkit-app-region: no-drag;
+}

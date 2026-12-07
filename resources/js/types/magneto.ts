@@ -200,3 +200,19 @@ export function getXsrfToken(): string {
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
     return match ? decodeURIComponent(match[1]) : '';
 }
+
+export type MagnetoDesktopBridge = {
+    isDesktop: boolean;
+    platform: string;
+    setActiveCount: (count: number) => void;
+    openServerSettings: () => void;
+    onOpenNewTransfer: (cb: () => void) => () => void;
+    onOpenMagnet: (cb: (magnetUrl: string) => void) => () => void;
+    onOpenTorrent: (cb: (payload: { name: string; base64: string }) => void) => () => void;
+};
+
+declare global {
+    interface Window {
+        magnetoDesktop?: MagnetoDesktopBridge;
+    }
+}

@@ -69,3 +69,19 @@ npm run types:check
 npm run check
 npm run build
 ```
+
+## macOS Desktop App (`desktop/`)
+
+Magneto includes a self-contained Electron wrapper for macOS with a frameless dark titlebar, menu bar tray icon, Dock transfer badge & completion notifications, native `magnet:` and `.torrent` handling, switchable server URL, and automatic VMPal VM startup:
+
+```bash
+# Run in development
+npm --prefix desktop install
+npm --prefix desktop start
+
+# Build signed Magneto.app (desktop/dist/mac-arm64/Magneto.app)
+npm --prefix desktop run pack
+
+# Build distributable .dmg
+npm --prefix desktop run dist
+```

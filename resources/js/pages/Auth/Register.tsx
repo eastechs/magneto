@@ -6,6 +6,7 @@ export default function Register() {
     return (
         <>
             <Head title="Owner Setup · Magneto" />
+            <div className="fixed inset-x-0 top-0 h-11 magneto-drag" />
             <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
                 <div className="w-full max-w-md">
                     <div className="mb-6 flex flex-col items-center text-center">

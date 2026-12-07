@@ -15,11 +15,13 @@ export default function NewTransferModal({
     open,
     onClose,
     initialSource = '',
+    initialTorrentFile = null,
     defaultFolder = '',
 }: {
     open: boolean;
     onClose: () => void;
     initialSource?: string;
+    initialTorrentFile?: File | null;
     defaultFolder?: string;
 }) {
     const page = usePage<SharedProps>();
@@ -62,7 +64,9 @@ export default function NewTransferModal({
 
     useEffect(() => {
         if (open) {
-            if (initialSource) {
+            if (initialTorrentFile) {
+                applyPickedFiles([initialTorrentFile]);
+            } else if (initialSource) {
                 setTab('links');
                 form.setData('source', initialSource);
             }
@@ -71,12 +75,12 @@ export default function NewTransferModal({
             }
             setHandlerMessage(null);
             setTimeout(() => {
-                if (tab === 'links') {
+                if (!initialTorrentFile && tab === 'links') {
                     textareaRef.current?.focus();
                 }
             }, 60);
         }
-    }, [open, initialSource, defaultFolder]);
+    }, [open, initialSource, initialTorrentFile, defaultFolder]);
 
     async function inspectTorrentFile(file: File) {
         setInspecting(true);

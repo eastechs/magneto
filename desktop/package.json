@@ -1,0 +1,62 @@
+{
+    "name": "magneto-desktop",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Native macOS desktop wrapper for Magneto",
+    "author": "Eastechs",
+    "main": "main.js",
+    "scripts": {
+        "build:icons": "node scripts/generate-icons.mjs",
+        "start": "electron .",
+        "pack": "npm run build:icons && electron-builder --mac dir",
+        "dist": "npm run build:icons && electron-builder --mac dmg"
+    },
+    "devDependencies": {
+        "electron": "^35.1.5",
+        "electron-builder": "^26.0.12"
+    },
+    "build": {
+        "appId": "com.eastechs.magneto",
+        "productName": "Magneto",
+        "directories": {
+            "output": "dist"
+        },
+        "files": [
+            "main.js",
+            "preload.js",
+            "offline.html",
+            "assets/**/*"
+        ],
+        "protocols": [
+            {
+                "name": "Magnet Link",
+                "schemes": [
+                    "magnet"
+                ]
+            }
+        ],
+        "fileAssociations": [
+            {
+                "ext": "torrent",
+                "name": "BitTorrent File",
+                "role": "Viewer"
+            }
+        ],
+        "mac": {
+            "category": "public.app-category.utilities",
+            "icon": "assets/icon.icns",
+            "darkModeSupport": true,
+            "notarize": false,
+            "hardenedRuntime": false,
+            "gatekeeperAssess": false,
+            "target": [
+                {
+                    "target": "dir",
+                    "arch": [
+                        "arm64"
+                    ]
+                }
+            ]
+        }
+    }
+}

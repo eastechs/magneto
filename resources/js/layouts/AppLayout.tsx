@@ -44,8 +44,55 @@ export default function AppLayout({
     const toastMessage = typeof rawToast === 'string' ? rawToast : null;
     const [dismissedToast, setDismissedToast] = useState<string | null>(null);
     const [modalOpen, setModalOpen] = useState(false);
+    const [desktopMagnet, setDesktopMagnet] = useState('');
+    const [desktopTorrent, setDesktopTorrent] = useState<File | null>(null);
     const [searchText, setSearchText] = useState(initialSearch);
     const searchRef = useRef<HTMLInputElement | null>(null);
+
+    const desktop = typeof window !== 'undefined' ? window.magnetoDesktop : undefined;
+    const isMacDesktop = Boolean(desktop?.isDesktop && desktop.platform === 'darwin');
+
+    useEffect(() => {
+        desktop?.setActiveCount(activeCount);
+    }, [desktop, activeCount]);
+
+    useEffect(() => {
+        if (!desktop?.isDesktop) {
+            return;
+        }
+        const offNew = desktop.onOpenNewTransfer(() => {
+            setDesktopMagnet('');
+            setDesktopTorrent(null);
+            setModalOpen(true);
+        });
+        const offMagnet = desktop.onOpenMagnet((magnetUrl) => {
+            setDesktopTorrent(null);
+            setDesktopMagnet(magnetUrl);
+            setModalOpen(true);
+        });
+        const offTorrent = desktop.onOpenTorrent(({ name, base64 }) => {
+            try {
+                const binary = atob(base64);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) {
+                    bytes[i] = binary.charCodeAt(i);
+                }
+                const file = new File([bytes], name || 'download.torrent', {
+                    type: 'application/x-bittorrent',
+                });
+                setDesktopMagnet('');
+                setDesktopTorrent(file);
+                setModalOpen(true);
+            } catch {
+                // Ignore malformed payload
+            }
+        });
+        return () => {
+            offNew();
+            offMagnet();
+            offTorrent();
+        };
+    }, [desktop]);
 
     useEffect(() => {
         setDismissedToast(null);
@@ -83,6 +130,8 @@ export default function AppLayout({
     const isModalOpen = modalOpen || Boolean(externalNewTransferOpen);
     function closeModal() {
         setModalOpen(false);
+        setDesktopMagnet('');
+        setDesktopTorrent(null);
         onExternalNewTransferClose?.();
     }
 
@@ -95,15 +144,22 @@ export default function AppLayout({
 
     return (
         <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
-            <header className="sticky top-0 z-30 h-14 border-b border-zinc-800/80 bg-zinc-950/95 backdrop-blur flex items-center justify-between gap-3 px-4 lg:px-5">
-                <Link href="/files" className="flex items-center gap-2.5 shrink-0 lg:w-56">
+            <header
+                className={`sticky top-0 z-30 h-14 border-b border-zinc-800/80 bg-zinc-950/95 backdrop-blur flex items-center justify-between gap-3 pr-4 lg:pr-5 ${
+                    isMacDesktop ? 'pl-20 magneto-drag' : 'pl-4 lg:pl-5'
+                }`}
+            >
+                <Link
+                    href="/files"
+                    className={`flex items-center gap-2.5 shrink-0 magneto-no-drag ${isMacDesktop ? 'lg:w-40' : 'lg:w-56'}`}
+                >
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400 text-zinc-950 shadow-sm shadow-amber-500/20">
                         <Magnet className="h-4.5 w-4.5" />
                     </span>
                     <span className="text-base font-bold tracking-tight text-zinc-50">magneto</span>
                 </Link>
 
-                <form onSubmit={handleSearchSubmit} className="flex-1 max-w-md mx-auto">
+                <form onSubmit={handleSearchSubmit} className="flex-1 max-w-md mx-auto magneto-no-drag">
                     <div className="relative">
                         <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
                         <input
@@ -126,7 +182,7 @@ export default function AppLayout({
                     variant="primary"
                     size="sm"
                     onClick={() => setModalOpen(true)}
-                    className="shrink-0 uppercase tracking-wide font-semibold px-3.5 py-2"
+                    className="shrink-0 uppercase tracking-wide font-semibold px-3.5 py-2 magneto-no-drag"
                 >
                     <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                     <span className="hidden sm:inline">New Transfer</span>
@@ -273,7 +329,8 @@ export default function AppLayout({
             <NewTransferModal
                 open={isModalOpen}
                 onClose={closeModal}
-                initialSource={initialMagnetSource}
+                initialSource={desktopMagnet || initialMagnetSource}
+                initialTorrentFile={desktopTorrent}
                 defaultFolder={currentFolder}
             />
         </div>

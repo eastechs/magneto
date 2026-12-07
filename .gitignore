@@ -12,3 +12,5 @@
 /storage/magneto
 /storage/*.sqlite
 /storage/*.sqlite-*
+/desktop/node_modules
+/desktop/dist
