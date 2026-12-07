@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path"
@@ -84,10 +85,13 @@ type MagnetoEngine struct {
 	downloadLimitKBps int
 	ytdlpBin          string
 	httpClient        *http.Client
+	torrentRunner     func(ctx context.Context, req Request, onProgress func(Progress)) (Result, error)
 
 	mu     sync.Mutex
 	client *torrent.Client
 }
+
+const maxTorrentFileBytes = 16 << 20
 
 func New(cfg Config) *MagnetoEngine {
 	return &MagnetoEngine{
@@ -98,6 +102,15 @@ func New(cfg Config) *MagnetoEngine {
 		ytdlpBin:          cfg.YtdlpBin,
 		httpClient: &http.Client{
 			Timeout: 0, // Stream large files without a short total timeout...
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if strings.EqualFold(req.URL.Scheme, "magnet") {
+					return http.ErrUseLastResponse
+				}
+				if len(via) >= 10 {
+					return errors.New("stopped after 10 redirects")
+				}
+				return nil
+			},
 			Transport: &http.Transport{
 				ResponseHeaderTimeout: 30 * time.Second,
 				IdleConnTimeout:       90 * time.Second,
@@ -137,13 +150,19 @@ func (e *MagnetoEngine) torrentClient() (*torrent.Client, error) {
 		return e.client, nil
 	}
 
-	absRoot, err := e.vault.EnsureRoot()
+	downloadsDir, err := e.vault.InternalDir(".magneto-downloads")
 	if err != nil {
 		return nil, err
 	}
 
 	cfg := torrent.NewDefaultClientConfig()
-	cfg.DataDir = absRoot
+	cfg.DataDir = downloadsDir
+	cfg.DefaultStorage = storage.NewFileOpts(storage.NewFileClientOpts{
+		ClientBaseDir:   downloadsDir,
+		PieceCompletion: storage.NewMapPieceCompletion(),
+		KeepFileModes:   true,
+		DisableMmap:     true,
+	})
 	cfg.ListenPort = e.torrentPort
 	cfg.Seed = e.allowSeeding
 	cfg.NoUpload = !e.allowSeeding
@@ -186,14 +205,53 @@ func (e *MagnetoEngine) downloadTorrent(ctx context.Context, req Request, onProg
 	if err != nil {
 		return Result{}, err
 	}
-	spec.Storage = storage.NewFile(absDestDir)
+
+	workDir := absDestDir
+	var stageDir string
+	if !e.allowSeeding {
+		downloadsDir, dirErr := e.vault.InternalDir(".magneto-downloads")
+		if dirErr != nil {
+			return Result{}, dirErr
+		}
+		stageDir, err = os.MkdirTemp(downloadsDir, fmt.Sprintf("transfer-%d-", req.TransferID))
+		if err != nil {
+			return Result{}, fmt.Errorf("create torrent staging dir: %w", err)
+		}
+		defer os.RemoveAll(stageDir)
+		workDir = stageDir
+	}
+
+	torStorage := storage.NewFileOpts(storage.NewFileClientOpts{
+		ClientBaseDir:   workDir,
+		PieceCompletion: storage.NewMapPieceCompletion(),
+		KeepFileModes:   true,
+		DisableMmap:     true,
+	})
+	storageClosed := false
+	closeStorage := func() {
+		if !storageClosed {
+			storageClosed = true
+			_ = torStorage.Close()
+		}
+	}
+	if !e.allowSeeding {
+		defer closeStorage()
+	}
+	spec.Storage = torStorage
 
 	t, isNew, err := client.AddTorrentSpec(spec)
 	if err != nil {
 		return Result{}, fmt.Errorf("add torrent: %w", err)
 	}
+	dropped := false
+	dropTorrent := func() {
+		if isNew && !dropped {
+			dropped = true
+			t.Drop()
+		}
+	}
 	if isNew && !e.allowSeeding {
-		defer t.Drop()
+		defer dropTorrent()
 	}
 
 	infoHash := t.InfoHash().HexString()
@@ -220,9 +278,7 @@ func (e *MagnetoEngine) downloadTorrent(ctx context.Context, req Request, onProg
 			goto gotInfo
 		case <-ctx.Done():
 			metaTicker.Stop()
-			if isNew {
-				t.Drop()
-			}
+			dropTorrent()
 			return Result{}, ctx.Err()
 		case <-metaTicker.C:
 			reportMetadata()
@@ -328,9 +384,7 @@ gotInfo:
 	for missingBytes() > 0 {
 		select {
 		case <-ctx.Done():
-			if isNew {
-				t.Drop()
-			}
+			dropTorrent()
 			return Result{}, ctx.Err()
 		case <-ticker.C:
 			report()
@@ -345,14 +399,34 @@ gotInfo:
 	}
 	name := vault.SanitizeName(rawName)
 
-	absOutput := filepath.Join(absDestDir, filepath.FromSlash(rawName))
-	if _, statErr := os.Stat(absOutput); statErr != nil {
-		if files := t.Files(); len(files) > 0 {
-			firstPath := filepath.Join(absDestDir, filepath.FromSlash(files[0].Path()))
-			if _, err := os.Stat(firstPath); err == nil {
-				absOutput = firstPath
-			}
+	var firstFileRel string
+	if files := t.Files(); len(files) > 0 {
+		firstFileRel = filepath.FromSlash(files[0].Path())
+	}
+
+	// Release open torrent handles before moving completed files out of staging...
+	if !e.allowSeeding {
+		dropTorrent()
+		closeStorage()
+	}
+
+	absOutput := filepath.Join(workDir, filepath.FromSlash(rawName))
+	if _, statErr := os.Stat(absOutput); statErr != nil && firstFileRel != "" {
+		firstPath := filepath.Join(workDir, firstFileRel)
+		if _, err := os.Stat(firstPath); err == nil {
+			absOutput = firstPath
 		}
+	}
+
+	if stageDir != "" {
+		if len(selectedSet) > 0 {
+			removePartFiles(stageDir)
+		}
+		movedPath, moveErr := moveStagedOutput(absOutput, absDestDir)
+		if moveErr != nil {
+			return Result{}, fmt.Errorf("finalize torrent output: %w", moveErr)
+		}
+		absOutput = movedPath
 	}
 
 	destRel, err := e.vault.Relative(absOutput)
@@ -367,6 +441,29 @@ gotInfo:
 		TotalBytes:     targetTotal,
 		Files:          torrentFiles,
 	}, nil
+}
+
+func moveStagedOutput(srcPath, absDestDir string) (string, error) {
+	if _, err := os.Stat(srcPath); err != nil {
+		return "", err
+	}
+	dstPath := uniqueFilePath(absDestDir, filepath.Base(srcPath))
+	if err := os.Rename(srcPath, dstPath); err != nil {
+		return "", err
+	}
+	return dstPath, nil
+}
+
+func removePartFiles(root string) {
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(strings.ToLower(d.Name()), ".part") {
+			_ = os.Remove(p)
+		}
+		return nil
+	})
 }
 
 func torrentSpec(req Request) (*torrent.TorrentSpec, error) {
@@ -386,6 +483,13 @@ func torrentSpec(req Request) (*torrent.TorrentSpec, error) {
 	return torrent.TorrentSpecFromMetaInfo(mi), nil
 }
 
+func (e *MagnetoEngine) runTorrent(ctx context.Context, req Request, onProgress func(Progress)) (Result, error) {
+	if e.torrentRunner != nil {
+		return e.torrentRunner(ctx, req, onProgress)
+	}
+	return e.downloadTorrent(ctx, req, onProgress)
+}
+
 func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgress func(Progress)) (Result, error) {
 	parsed, err := url.Parse(req.Source)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
@@ -397,18 +501,44 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 		return Result{}, fmt.Errorf("build http request: %w", err)
 	}
 	httpReq.Header.Set("User-Agent", "Magneto/1.0")
+	httpReq.Header.Set("Accept", "application/x-bittorrent, */*;q=0.8")
 
-	resp, err := e.httpClient.Do(httpReq)
+	client := *e.httpClient
+	if jar, jarErr := cookiejar.New(nil); jarErr == nil {
+		client.Jar = jar
+	}
+
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return Result{}, fmt.Errorf("download url: %w", err)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		loc := strings.TrimSpace(resp.Header.Get("Location"))
+		if strings.HasPrefix(strings.ToLower(loc), "magnet:?") {
+			_ = resp.Body.Close()
+			return e.runTorrent(ctx, Request{
+				TransferID:    req.TransferID,
+				SourceType:    SourceMagnet,
+				Source:        loc,
+				TargetDir:     req.TargetDir,
+				SelectedFiles: req.SelectedFiles,
+			}, onProgress)
+		}
+	}
+
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return Result{}, fmt.Errorf("download failed with HTTP %d", resp.StatusCode)
 	}
 
-	filename := filenameFromResponse(resp, parsed)
+	finalURL := parsed
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL
+	}
+
+	filename := filenameFromResponse(resp, finalURL)
+	expectedTorrent := looksLikeTorrentResponse(resp, filename)
 	destDirRel := vault.NormalizeRel(req.TargetDir)
 	absDestDir, err := e.vault.EnsureDir(destDirRel)
 	if err != nil {
@@ -444,11 +574,18 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 	}
 
 	if onProgress != nil {
-		onProgress(Progress{
-			Name:       filepath.Base(absTarget),
-			Phase:      "downloading",
-			TotalBytes: max(totalBytes, 0),
-		})
+		if expectedTorrent {
+			onProgress(Progress{
+				Name:  strings.TrimSuffix(filepath.Base(absTarget), filepath.Ext(absTarget)),
+				Phase: "fetching_metadata",
+			})
+		} else {
+			onProgress(Progress{
+				Name:       filepath.Base(absTarget),
+				Phase:      "downloading",
+				TotalBytes: max(totalBytes, 0),
+			})
+		}
 	}
 
 	for {
@@ -468,18 +605,20 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 			}
 			downloaded += int64(n)
 
-			if now := time.Now(); now.Sub(lastTick) >= time.Second && onProgress != nil {
-				elapsed := now.Sub(lastTick).Seconds()
-				speed := int64(float64(downloaded-lastBytes) / elapsed)
-				lastBytes = downloaded
-				lastTick = now
-				onProgress(Progress{
-					Name:            filepath.Base(absTarget),
-					Phase:           "downloading",
-					DownloadedBytes: downloaded,
-					TotalBytes:      max(totalBytes, downloaded),
-					DownloadSpeed:   speed,
-				})
+			if !expectedTorrent {
+				if now := time.Now(); now.Sub(lastTick) >= time.Second && onProgress != nil {
+					elapsed := now.Sub(lastTick).Seconds()
+					speed := int64(float64(downloaded-lastBytes) / elapsed)
+					lastBytes = downloaded
+					lastTick = now
+					onProgress(Progress{
+						Name:            filepath.Base(absTarget),
+						Phase:           "downloading",
+						DownloadedBytes: downloaded,
+						TotalBytes:      max(totalBytes, downloaded),
+						DownloadSpeed:   speed,
+					})
+				}
 			}
 		}
 
@@ -494,6 +633,38 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 	if err := out.Close(); err != nil {
 		return Result{}, err
 	}
+
+	if expectedTorrent && downloaded == 0 {
+		return Result{}, errors.New("URL returned an empty .torrent file")
+	}
+
+	if downloaded > 0 && downloaded <= maxTorrentFileBytes && (expectedTorrent || fileStartsWithBencodeDict(tmpPath)) {
+		if isValidTorrentFile(tmpPath) {
+			torrentPath, moveErr := e.stageDownloadedTorrent(tmpPath)
+			if moveErr != nil {
+				return Result{}, moveErr
+			}
+			cleanup = false
+			defer os.Remove(torrentPath)
+
+			return e.runTorrent(ctx, Request{
+				TransferID:    req.TransferID,
+				SourceType:    SourceTorrent,
+				Source:        torrentPath,
+				TargetDir:     req.TargetDir,
+				SelectedFiles: req.SelectedFiles,
+			}, onProgress)
+		}
+
+		if expectedTorrent {
+			ct := strings.ToLower(resp.Header.Get("Content-Type"))
+			if strings.Contains(ct, "text/html") {
+				return Result{}, errors.New("URL returned an HTML page instead of a .torrent file (authentication or cookies may be required)")
+			}
+			return Result{}, errors.New("URL did not return a valid .torrent file")
+		}
+	}
+
 	if err := os.Rename(tmpPath, absTarget); err != nil {
 		return Result{}, fmt.Errorf("finalize download: %w", err)
 	}
@@ -519,6 +690,62 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 		DestinationRel: destRel,
 		TotalBytes:     finalTotal,
 	}, nil
+}
+
+func looksLikeTorrentResponse(resp *http.Response, filename string) bool {
+	if strings.EqualFold(filepath.Ext(filename), ".torrent") {
+		return true
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		if mediaType, _, err := mime.ParseMediaType(ct); err == nil {
+			lower := strings.ToLower(mediaType)
+			if lower == "application/x-bittorrent" || strings.Contains(lower, "bittorrent") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func fileStartsWithBencodeDict(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	var b [1]byte
+	n, err := f.Read(b[:])
+	return err == nil && n == 1 && b[0] == 'd'
+}
+
+func isValidTorrentFile(path string) bool {
+	mi, err := metainfo.LoadFromFile(path)
+	if err != nil || len(mi.InfoBytes) == 0 {
+		return false
+	}
+	info, err := mi.UnmarshalInfo()
+	return err == nil && info.TotalLength() >= 0 && info.PieceLength > 0
+}
+
+func (e *MagnetoEngine) stageDownloadedTorrent(tmpPath string) (string, error) {
+	dir, err := e.vault.InternalDir(".magneto-torrents")
+	if err != nil {
+		return "", fmt.Errorf("create torrent staging dir: %w", err)
+	}
+	dst, err := os.CreateTemp(dir, "remote-*.torrent")
+	if err != nil {
+		return "", fmt.Errorf("stage torrent file: %w", err)
+	}
+	dstPath := dst.Name()
+	_ = dst.Close()
+
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		_ = os.Remove(dstPath)
+		return "", fmt.Errorf("move staged torrent file: %w", err)
+	}
+
+	return dstPath, nil
 }
 
 func filenameFromResponse(resp *http.Response, parsed *url.URL) string {

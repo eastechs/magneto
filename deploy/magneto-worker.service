@@ -8,7 +8,7 @@ Type=simple
 User=magneto
 Group=magneto
 WorkingDirectory=/opt/magneto
-ExecStart=/opt/magneto/magneto queue:work
+ExecStart=/opt/magneto/magneto queue:work --concurrency 3
 Restart=on-failure
 RestartSec=3
 

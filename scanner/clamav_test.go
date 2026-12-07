@@ -54,6 +54,45 @@ func TestClamAVScannerCleanAndInfected(t *testing.T) {
 	}
 }
 
+func TestClamAVSkipsOversizedFilesCleanly(t *testing.T) {
+	tmpDir := t.TempDir()
+	bundleDir := filepath.Join(tmpDir, "movie")
+	if err := os.MkdirAll(bundleDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundleDir, "subs.srt"), []byte("1\n00:00:01 --> 00:00:02\nHello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundleDir, "movie.mp4"), bytes.Repeat([]byte("a"), 2048), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := NewClamAV("unix:///run/clamav/clamd.ctl")
+	s.maxStreamBytes = 1024
+	s.dial = func(_ context.Context) (net.Conn, error) {
+		clientConn, serverConn := net.Pipe()
+		go handleFakeClamd(serverConn)
+		return clientConn, nil
+	}
+
+	res, err := s.Scan(context.Background(), bundleDir)
+	if err != nil {
+		t.Fatalf("expected clean scan with oversized file skipped, got error: %v", err)
+	}
+	if res.Status != StatusClean {
+		t.Fatalf("expected clean status when small files pass and large media skipped, got %s (%s)", res.Status, res.Summary)
+	}
+
+	// Single oversized file returns StatusSkipped cleanly instead of failing...
+	res, err = s.Scan(context.Background(), filepath.Join(bundleDir, "movie.mp4"))
+	if err != nil {
+		t.Fatalf("expected skipped result for single large file, got error: %v", err)
+	}
+	if res.Status != StatusSkipped {
+		t.Fatalf("expected skipped status, got %s (%s)", res.Status, res.Summary)
+	}
+}
+
 func handleFakeClamd(conn net.Conn) {
 	defer conn.Close()
 

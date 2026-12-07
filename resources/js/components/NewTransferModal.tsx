@@ -74,6 +74,7 @@ export default function NewTransferModal({
                 form.setData('target_dir', defaultFolder);
             }
             setHandlerMessage(null);
+            form.clearErrors();
             setTimeout(() => {
                 if (!initialTorrentFile && tab === 'links') {
                     textareaRef.current?.focus();
@@ -175,17 +176,29 @@ export default function NewTransferModal({
     function handleSubmit(e: FormEvent) {
         e.preventDefault();
         const isFileTab = tab === 'files' && form.data.files.length > 0;
-        form.transform((data) => ({
-            source: isFileTab ? '' : data.source,
-            files: isFileTab ? data.files : [],
-            target_dir: data.target_dir,
-            auto_extract: data.auto_extract,
-            delete_archive_after_extract: data.auto_extract && data.delete_archive_after_extract,
-            use_ytdlp: !isFileTab && data.use_ytdlp,
-            media_format: data.media_format,
-            selected_files:
-                isFileTab && inspected && selectedFiles.length < inspected.files.length ? selectedFiles : [],
-        }));
+        form.transform((data) => {
+            if (isFileTab) {
+                return {
+                    source: '',
+                    files: data.files,
+                    target_dir: data.target_dir,
+                    auto_extract: data.auto_extract,
+                    delete_archive_after_extract: data.auto_extract && data.delete_archive_after_extract,
+                    use_ytdlp: false,
+                    media_format: data.media_format,
+                    selected_files: inspected && selectedFiles.length < inspected.files.length ? selectedFiles : [],
+                };
+            }
+
+            return {
+                source: data.source,
+                target_dir: data.target_dir,
+                auto_extract: data.auto_extract,
+                delete_archive_after_extract: data.auto_extract && data.delete_archive_after_extract,
+                use_ytdlp: data.use_ytdlp,
+                media_format: data.media_format,
+            };
+        });
 
         form.post('/transfers', {
             forceFormData: isFileTab,
@@ -227,6 +240,10 @@ export default function NewTransferModal({
         !form.processing &&
         ((tab === 'links' && linkCount > 0) ||
             (tab === 'files' && form.data.files.length > 0 && (!inspected || selectedFiles.length > 0)));
+
+    const unmappedErrors = Object.entries(form.errors)
+        .filter(([key, message]) => key !== 'source' && key !== 'target_dir' && Boolean(message))
+        .map(([, message]) => message);
 
     return (
         <Modal open={open} onClose={onClose} title="New transfer" maxWidth="max-w-xl">
@@ -488,6 +505,14 @@ export default function NewTransferModal({
                             </div>
                         )}
                         <FieldError message={form.errors.source} />
+                    </div>
+                )}
+
+                {unmappedErrors.length > 0 && (
+                    <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300 space-y-1">
+                        {unmappedErrors.map((msg) => (
+                            <p key={msg}>{msg}</p>
+                        ))}
                     </div>
                 )}
 

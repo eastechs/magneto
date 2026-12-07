@@ -8,6 +8,7 @@ require (
 	github.com/anacrolix/torrent v1.64.0
 	github.com/mholt/archives v0.1.5
 	go.laravel.com v0.2.0
+	golang.org/x/time v0.14.0
 )
 
 require (
@@ -124,7 +125,6 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
-	golang.org/x/time v0.14.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/grpc v1.85.0 // indirect

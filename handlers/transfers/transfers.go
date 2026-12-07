@@ -36,6 +36,16 @@ type CreateTransfer struct {
 	SelectedFiles             []string      `json:"selected_files"`
 }
 
+type createTransferLinks struct {
+	Source                    string   `json:"source"`
+	TargetDir                 string   `json:"target_dir"`
+	AutoExtract               *bool    `json:"auto_extract"`
+	DeleteArchiveAfterExtract bool     `json:"delete_archive_after_extract"`
+	UseYtdlp                  bool     `json:"use_ytdlp"`
+	MediaFormat               string   `json:"media_format"`
+	SelectedFiles             []string `json:"selected_files"`
+}
+
 type DeleteTransferOptions struct {
 	DeleteFiles bool `json:"delete_files"`
 }
@@ -51,7 +61,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if r.ExpectsJSON() {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
 		return web.JSON(map[string]any{"transfers": transfers})
 	}
 
@@ -98,8 +108,28 @@ func Summary(r *web.Request) *web.Response {
 	})
 }
 
+func bindCreateTransfer(r *web.Request) (CreateTransfer, error) {
+	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/") {
+		return r.Bind[CreateTransfer]()
+	}
+
+	links, err := r.Bind[createTransferLinks]()
+	if err != nil {
+		return CreateTransfer{}, err
+	}
+	return CreateTransfer{
+		Source:                    links.Source,
+		TargetDir:                 links.TargetDir,
+		AutoExtract:               links.AutoExtract,
+		DeleteArchiveAfterExtract: links.DeleteArchiveAfterExtract,
+		UseYtdlp:                  links.UseYtdlp,
+		MediaFormat:               links.MediaFormat,
+		SelectedFiles:             links.SelectedFiles,
+	}, nil
+}
+
 func Store(r *web.Request) *web.Response {
-	form, err := r.Bind[CreateTransfer]()
+	form, err := bindCreateTransfer(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -257,7 +287,7 @@ func Store(r *web.Request) *web.Response {
 		created = append(created, tr)
 	}
 
-	if r.ExpectsJSON() {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
 		return web.Created(map[string]any{"transfers": created})
 	}
 

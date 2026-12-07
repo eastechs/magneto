@@ -16,15 +16,19 @@ import (
 )
 
 const (
-	defaultClamAVAddress = "unix:///run/clamav/clamd.ctl"
-	clamChunkSize        = 64 * 1024
+	defaultClamAVAddress   = "unix:///run/clamav/clamd.ctl"
+	clamChunkSize          = 64 * 1024
+	defaultMaxClamStreamMB = 25
 )
 
+var errClamStreamLimit = errors.New("file exceeds clamd stream size limit")
+
 type ClamAV struct {
-	network string
-	address string
-	timeout time.Duration
-	dial    func(ctx context.Context) (net.Conn, error)
+	network        string
+	address        string
+	timeout        time.Duration
+	maxStreamBytes int64
+	dial           func(ctx context.Context) (net.Conn, error)
 }
 
 func NewClamAV(endpoint string) *ClamAV {
@@ -48,9 +52,10 @@ func NewClamAV(endpoint string) *ClamAV {
 	}
 
 	return &ClamAV{
-		network: network,
-		address: address,
-		timeout: 5 * time.Minute,
+		network:        network,
+		address:        address,
+		timeout:        5 * time.Minute,
+		maxStreamBytes: defaultMaxClamStreamMB * 1024 * 1024,
 		dial: func(ctx context.Context) (net.Conn, error) {
 			dialer := net.Dialer{Timeout: 10 * time.Second}
 			return dialer.DialContext(ctx, network, address)
@@ -88,15 +93,29 @@ func (c *ClamAV) Scan(ctx context.Context, absPath string) (Result, error) {
 	}
 
 	var threats []string
+	var scannedCount int
+	var skippedLarge int
 	for _, filePath := range files {
 		if err := ctx.Err(); err != nil {
 			return Result{Status: StatusFailed, Engine: c.Name()}, err
 		}
 
+		if c.maxStreamBytes > 0 {
+			if st, statErr := os.Stat(filePath); statErr == nil && st.Size() > c.maxStreamBytes {
+				skippedLarge++
+				continue
+			}
+		}
+
 		threat, err := c.scanFile(ctx, filePath)
+		if errors.Is(err, errClamStreamLimit) {
+			skippedLarge++
+			continue
+		}
 		if err != nil {
 			return Result{Status: StatusFailed, Engine: c.Name(), Summary: err.Error()}, err
 		}
+		scannedCount++
 		if threat != "" {
 			threats = append(threats, fmt.Sprintf("%s: %s", filepath.Base(filePath), threat))
 		}
@@ -111,10 +130,23 @@ func (c *ClamAV) Scan(ctx context.Context, absPath string) (Result, error) {
 		}, nil
 	}
 
+	if scannedCount == 0 && skippedLarge > 0 {
+		return Result{
+			Status:  StatusSkipped,
+			Engine:  c.Name(),
+			Summary: fmt.Sprintf("Skipped %d large file(s) exceeding ClamAV %d MB stream limit.", skippedLarge, c.maxStreamBytes/(1024*1024)),
+		}, nil
+	}
+
+	summary := fmt.Sprintf("Scanned %d file(s) with ClamAV; no threats found.", scannedCount)
+	if skippedLarge > 0 {
+		summary = fmt.Sprintf("Scanned %d file(s) with ClamAV (%d large file(s) over %d MB skipped); no threats found.", scannedCount, skippedLarge, c.maxStreamBytes/(1024*1024))
+	}
+
 	return Result{
 		Status:  StatusClean,
 		Engine:  c.Name(),
-		Summary: fmt.Sprintf("Scanned %d file(s) with ClamAV; no threats found.", len(files)),
+		Summary: summary,
 	}, nil
 }
 
@@ -152,6 +184,9 @@ func (c *ClamAV) scanFile(ctx context.Context, absFile string) (string, error) {
 				return "", fmt.Errorf("write clamd chunk size: %w", err)
 			}
 			if _, err := conn.Write(buf[:n]); err != nil {
+				if reply, readReplyErr := bufio.NewReader(conn).ReadString('\x00'); readReplyErr == nil && strings.Contains(strings.ToLower(reply), "size limit exceeded") {
+					return "", errClamStreamLimit
+				}
 				return "", fmt.Errorf("write clamd chunk: %w", err)
 			}
 		}
@@ -182,7 +217,7 @@ func (c *ClamAV) scanFile(ctx context.Context, absFile string) (string, error) {
 		trimmed = strings.TrimSuffix(strings.TrimSpace(trimmed), "FOUND")
 		return strings.TrimSpace(trimmed), nil
 	case strings.Contains(strings.ToLower(reply), "size limit exceeded"):
-		return "", fmt.Errorf("file exceeds clamd StreamMaxLength (raise StreamMaxLength in /etc/clamav/clamd.conf)")
+		return "", errClamStreamLimit
 	default:
 		return "", fmt.Errorf("unexpected clamd response: %q", reply)
 	}

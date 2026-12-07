@@ -123,17 +123,20 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 		close(watchDone)
 
 		if dlErr != nil {
-			latest, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(ctx)
+			checkCtx, checkCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer checkCancel()
+
+			latest, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(checkCtx)
 			if findErr == nil && len(latest) == 0 {
 				return nil
 			}
 			if findErr == nil && (latest[0].Status == models.TransferCancelling || latest[0].Status == models.TransferCancelled) {
-				return markCancelled(ctx, &latest[0])
+				return markCancelled(checkCtx, &latest[0])
 			}
 			if errors.Is(dlErr, context.Canceled) {
-				return markCancelled(ctx, &transfer)
+				return markFailed(checkCtx, &transfer, errors.New("transfer was interrupted — click Retry to restart"))
 			}
-			return markFailed(ctx, &transfer, dlErr)
+			return markFailed(checkCtx, &transfer, dlErr)
 		}
 
 		if res.Name != "" {
@@ -370,25 +373,31 @@ func ParseSourceMetadata(sourceType, rawSource, fallbackName string) (name strin
 }
 
 func markFailed(ctx context.Context, transfer *models.Transfer, err error) error {
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+
 	msg := err.Error()
 	transfer.Status = models.TransferFailed
 	transfer.DownloadSpeed = 0
 	transfer.Peers = 0
 	transfer.ErrorMessage = &msg
 
-	if err := model.Save(ctx, transfer); err != nil {
+	if err := model.Save(saveCtx, transfer); err != nil {
 		return err
 	}
-	DispatchTransferWebhook(ctx, transfer)
+	DispatchTransferWebhook(saveCtx, transfer)
 	return nil
 }
 
 func markCancelled(ctx context.Context, transfer *models.Transfer) error {
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+
 	transfer.Status = models.TransferCancelled
 	transfer.DownloadSpeed = 0
 	transfer.Peers = 0
 
-	return model.Save(ctx, transfer)
+	return model.Save(saveCtx, transfer)
 }
 
 func ensureSpaceForTransfer(ctx context.Context, svc *services.Services, transfer *models.Transfer) error {

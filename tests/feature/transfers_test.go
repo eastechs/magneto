@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/factory"
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
+	"go.laravel.com/webtest"
 
 	"app/database/factories"
 	"app/downloader"
@@ -61,6 +63,49 @@ func TestMagnetLinkQueuesTransferWithInfoHash(t *testing.T) {
 		"status":      models.TransferQueued,
 	})
 
+	queued.AssertPushed(func(job queuetest.Job[jobs.ProcessTransfer]) bool {
+		return job.Job.TransferID > 0
+	})
+}
+
+func TestInertiaModalJSONPostQueuesTransfer(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	queued := queuetest.New(client)
+
+	payload := []byte(`{"source":"https://example.com/download?id=123","files":[],"target_dir":"","auto_extract":true,"delete_archive_after_extract":false,"use_ytdlp":false,"media_format":"best","selected_files":[]}`)
+
+	resp := client.ActingAs(&user).
+		WithHeader("X-Inertia", "true").
+		WithHeader("X-Requested-With", "XMLHttpRequest").
+		WithHeader("Accept", "text/html, application/xhtml+xml").
+		PostBody("/transfers", "application/json", payload)
+
+	resp.AssertRedirect("/transfers")
+	queued.AssertPushed(func(job queuetest.Job[jobs.ProcessTransfer]) bool {
+		return job.Job.TransferID > 0
+	})
+}
+
+func TestInertiaMultipartUploadWithBracketKeys(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	queued := queuetest.New(client)
+
+	resp := client.ActingAs(&user).
+		WithHeader("X-Inertia", "true").
+		WithHeader("X-Requested-With", "XMLHttpRequest").
+		WithHeader("Accept", "text/html, application/xhtml+xml").
+		Upload("/transfers", url.Values{
+			"target_dir":   {""},
+			"auto_extract": {"1"},
+		}, webtest.File{
+			Field:   "files[]",
+			Name:    "sample.txt",
+			Content: []byte("hello magneto"),
+		})
+
+	resp.AssertRedirect("/transfers")
 	queued.AssertPushed(func(job queuetest.Job[jobs.ProcessTransfer]) bool {
 		return job.Job.TransferID > 0
 	})
@@ -254,6 +299,48 @@ func TestInfectedScanQuarantinesTransferAndSkipsExtraction(t *testing.T) {
 	}
 	if updated.ExtractedPath != nil {
 		t.Fatalf("expected infected archive not to be extracted, got %v", *updated.ExtractedPath)
+	}
+}
+
+func TestProcessTransferHasLongJobTimeoutAndPersistsFailureOnExpiredContext(t *testing.T) {
+	opts := (jobs.ProcessTransfer{}).JobOptions()
+	if opts.Timeout < 24*time.Hour {
+		t.Fatalf("expected ProcessTransfer timeout >= 24h for large downloads, got %v", opts.Timeout)
+	}
+	if opts.Tries != 1 {
+		t.Fatalf("expected ProcessTransfer Tries == 1, got %d", opts.Tries)
+	}
+
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	svc := services.From(client.Context())
+
+	jobCtx, cancel := context.WithCancel(client.Context())
+	svc.Downloader = fakeDownloader{
+		run: func(_ context.Context, _ downloader.Request) (downloader.Result, error) {
+			cancel()
+			return downloader.Result{}, context.DeadlineExceeded
+		},
+	}
+
+	transfer := client.Create(factories.Transfer.State(func(_ *factory.Faker, tr *models.Transfer) {
+		tr.UserID = user.ID
+		tr.Status = models.TransferQueued
+	}))
+
+	if err := (jobs.ProcessTransfer{TransferID: transfer.ID}).Handle(jobCtx); err != nil {
+		t.Fatalf("expected Handle to record failure cleanly even when ctx is cancelled, got %v", err)
+	}
+
+	updated, err := model.Find[models.Transfer](client.Context(), transfer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != models.TransferFailed {
+		t.Fatalf("expected failed status, got %s", updated.Status)
+	}
+	if updated.ErrorMessage == nil || *updated.ErrorMessage == "" {
+		t.Fatal("expected error message to be saved")
 	}
 }
 

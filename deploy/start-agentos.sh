@@ -50,7 +50,7 @@ start_supervised() {
 }
 
 start_supervised "web" "$APP_DIR/magneto serve"
-start_supervised "worker" "$APP_DIR/magneto queue:work"
+start_supervised "worker" "$APP_DIR/magneto queue:work --concurrency 3"
 start_supervised "scheduler" "while true; do '$APP_DIR/magneto' schedule:run; sleep 60; done"
 
 echo "Magneto services started (logs in $LOG_DIR)."

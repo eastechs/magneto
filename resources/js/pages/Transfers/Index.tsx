@@ -165,6 +165,12 @@ export default function Index({ transfers }: Props) {
                                                     <span>
                                                         {formatBytes(transfer.downloaded_bytes)} /{' '}
                                                         {formatBytes(transfer.total_bytes)}
+                                                        {active && transfer.progress > 0 && (
+                                                            <span className="text-zinc-500">
+                                                                {' '}
+                                                                ({Math.round(transfer.progress)}%)
+                                                            </span>
+                                                        )}
                                                     </span>
                                                 ) : transfer.downloaded_bytes > 0 ? (
                                                     <span>{formatBytes(transfer.downloaded_bytes)}</span>
@@ -178,7 +184,9 @@ export default function Index({ transfers }: Props) {
 
                                                 {active &&
                                                     (transfer.source_type === 'magnet' ||
-                                                        transfer.source_type === 'torrent') && (
+                                                        transfer.source_type === 'torrent' ||
+                                                        Boolean(transfer.info_hash) ||
+                                                        transfer.peers > 0) && (
                                                         <span className="inline-flex items-center gap-1">
                                                             <Users className="h-3.5 w-3.5 text-zinc-500" />
                                                             {transfer.peers} peers
