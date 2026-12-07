@@ -179,6 +179,8 @@ npm --prefix desktop run dist:win
 npm --prefix desktop run dist:linux
 ```
 
+Push a version tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`) or trigger **Actions → Release** manually in GitHub to build native macOS (`.dmg` for `arm64`/`x64`), Windows (`.exe` NSIS + portable), Linux (`.AppImage`/`.deb`), and Linux server (`amd64`/`arm64`) bundles automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml).
+
 ---
 
 ## AI Agents & Built-in MCP Server
