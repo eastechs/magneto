@@ -7,7 +7,7 @@
             http-equiv="Content-Security-Policy"
             content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';"
         />
-        <title>Magneto</title>
+        <title>Magneto Desktop</title>
         <style>
             :root {
                 --accent-300: #fdba74;
@@ -20,7 +20,7 @@
             body {
                 margin: 0;
                 padding: 0;
-                height: 100%;
+                min-height: 100%;
                 background: #09090b;
                 color: #f4f4f5;
                 font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
@@ -34,30 +34,36 @@
                 -webkit-app-region: drag;
             }
             .wrap {
-                min-height: 100%;
+                min-height: 100vh;
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                padding: 48px 24px 24px;
+                padding: 56px 24px 28px;
             }
             .card {
                 width: 100%;
-                max-width: 440px;
+                max-width: 540px;
                 background: #18181b;
                 border: 1px solid #27272a;
                 border-radius: 16px;
-                padding: 28px;
+                padding: 26px;
                 box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
             }
             .brand {
                 display: flex;
                 align-items: center;
+                justify-content: space-between;
                 gap: 12px;
                 margin-bottom: 18px;
             }
+            .brand-left {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+            }
             .badge {
-                width: 40px;
-                height: 40px;
+                width: 38px;
+                height: 38px;
                 border-radius: 10px;
                 background: var(--accent-400);
                 color: #09090b;
@@ -65,11 +71,11 @@
                 align-items: center;
                 justify-content: center;
                 font-weight: 800;
-                font-size: 20px;
+                font-size: 19px;
             }
             h1 {
                 margin: 0;
-                font-size: 18px;
+                font-size: 17px;
                 font-weight: 600;
                 letter-spacing: -0.01em;
             }
@@ -78,17 +84,45 @@
                 font-size: 12px;
                 color: #a1a1aa;
             }
+            .tabs {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 4px;
+                background: #09090b;
+                border: 1px solid #27272a;
+                border-radius: 10px;
+                padding: 4px;
+                margin-bottom: 18px;
+            }
+            .tab {
+                background: transparent;
+                color: #a1a1aa;
+                font-size: 12px;
+                font-weight: 600;
+                padding: 7px 10px;
+                border-radius: 7px;
+            }
+            .tab.active {
+                background: #27272a;
+                color: #f4f4f5;
+            }
+            .panel {
+                display: none;
+            }
+            .panel.active {
+                display: block;
+            }
             .status {
                 display: flex;
                 align-items: center;
                 gap: 10px;
-                padding: 12px 14px;
+                padding: 11px 13px;
                 border-radius: 10px;
                 background: rgba(9, 9, 11, 0.65);
                 border: 1px solid #27272a;
-                font-size: 13px;
+                font-size: 12.5px;
                 color: #d4d4d8;
-                margin-bottom: 18px;
+                margin-bottom: 16px;
             }
             .dot {
                 width: 8px;
@@ -104,6 +138,10 @@
             }
             .dot.err {
                 background: #f87171;
+                animation: none;
+            }
+            .dot.off {
+                background: #71717a;
                 animation: none;
             }
             @keyframes pulse {
@@ -125,29 +163,37 @@
                 margin-bottom: 6px;
             }
             input[type='text'],
-            input[type='url'] {
+            input[type='url'],
+            input[type='password'],
+            input[type='number'] {
                 width: 100%;
                 background: #09090b;
                 border: 1px solid #27272a;
                 border-radius: 9px;
                 color: #f4f4f5;
                 padding: 9px 12px;
-                font-size: 13px;
+                font-size: 12.5px;
                 font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
                 outline: none;
-                margin-bottom: 14px;
+                margin-bottom: 13px;
+                user-select: text;
             }
             input:focus {
                 border-color: var(--accent-400);
                 box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-400) 20%, transparent);
+            }
+            .row {
+                display: grid;
+                grid-template-columns: 1fr 110px;
+                gap: 10px;
             }
             .check {
                 display: flex;
                 align-items: center;
                 gap: 8px;
                 font-size: 12px;
-                color: #a1a1aa;
-                margin-bottom: 18px;
+                color: #d4d4d8;
+                margin-bottom: 14px;
                 cursor: pointer;
             }
             .check input {
@@ -157,15 +203,15 @@
             }
             .actions {
                 display: flex;
-                gap: 10px;
+                gap: 8px;
                 flex-wrap: wrap;
             }
             button {
                 appearance: none;
                 border: 0;
                 border-radius: 9px;
-                padding: 9px 14px;
-                font-size: 13px;
+                padding: 9px 13px;
+                font-size: 12.5px;
                 font-weight: 600;
                 cursor: pointer;
                 transition:
@@ -191,11 +237,45 @@
             .btn-secondary:hover:not(:disabled) {
                 background: #3f3f46;
             }
+            .btn-sm {
+                padding: 5px 9px;
+                font-size: 11px;
+                border-radius: 7px;
+            }
+            .snippet-box {
+                margin-top: 14px;
+                border-top: 1px solid #27272a;
+                padding-top: 14px;
+            }
+            .snippet-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-bottom: 6px;
+                font-size: 11.5px;
+                color: #a1a1aa;
+            }
+            pre {
+                margin: 0 0 12px;
+                padding: 10px 12px;
+                background: #09090b;
+                border: 1px solid #27272a;
+                border-radius: 9px;
+                font-size: 11px;
+                color: #d4d4d8;
+                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                overflow-x: auto;
+                user-select: text;
+                line-height: 1.45;
+            }
             .note {
                 margin-top: 14px;
                 font-size: 11px;
                 color: #71717a;
                 line-height: 1.5;
+            }
+            .note code {
+                color: #a1a1aa;
             }
         </style>
     </head>
@@ -204,47 +284,114 @@
         <div class="wrap">
             <div class="card">
                 <div class="brand">
-                    <div class="badge">U</div>
-                    <div>
-                        <h1>Magneto Desktop</h1>
-                        <p class="sub" id="subtitle">Connecting to your Magneto server…</p>
+                    <div class="brand-left">
+                        <div class="badge">U</div>
+                        <div>
+                            <h1>Magneto Desktop</h1>
+                            <p class="sub" id="subtitle">Connecting to your Magneto server…</p>
+                        </div>
                     </div>
+                    <button type="button" class="btn-secondary btn-sm" id="backToAppBtn" style="display: none">
+                        Back to App
+                    </button>
                 </div>
 
-                <div class="status">
-                    <span class="dot" id="dot"></span>
-                    <span id="statusText">Checking server health…</span>
+                <div class="tabs" id="tabsBar" style="display: none">
+                    <button type="button" class="tab active" data-tab="server">Server &amp; VM</button>
+                    <button type="button" class="tab" data-tab="mcp">AI Agents (MCP)</button>
                 </div>
 
-                <form id="configForm">
-                    <label for="serverUrl">Server URL</label>
-                    <input id="serverUrl" type="url" required placeholder="http://localhost:8000" />
-
-                    <label for="vmName">VMPal VM Name (for auto-start on localhost)</label>
-                    <input id="vmName" type="text" placeholder="Magneto" />
-
-                    <label class="check">
-                        <input id="autoStartVm" type="checkbox" />
-                        <span>Auto-start VMPal VM in background if offline</span>
-                    </label>
-
-                    <div class="actions">
-                        <button type="submit" class="btn-primary" id="connectBtn">Save &amp; Connect</button>
-                        <button type="button" class="btn-secondary" id="startVmBtn">Start VM</button>
+                <!-- Server & VM Panel -->
+                <div class="panel active" id="panel-server">
+                    <div class="status">
+                        <span class="dot" id="dot"></span>
+                        <span id="statusText">Checking server health…</span>
                     </div>
-                </form>
 
-                <p class="note">
-                    Defaults to your isolated VMPal VM at <code>http://localhost:8000</code>. You can switch to a
-                    Droplet or Tailscale URL anytime from <strong>Magneto → Change Server URL…</strong>.
-                </p>
+                    <form id="configForm">
+                        <label for="serverUrl">Server URL</label>
+                        <input id="serverUrl" type="url" required placeholder="http://localhost:8000" />
+
+                        <label for="vmName">VMPal VM Name (for auto-start on localhost)</label>
+                        <input id="vmName" type="text" placeholder="Magneto" />
+
+                        <label class="check">
+                            <input id="autoStartVm" type="checkbox" />
+                            <span>Auto-start VMPal VM in background if offline</span>
+                        </label>
+
+                        <div class="actions">
+                            <button type="submit" class="btn-primary" id="connectBtn">Save &amp; Connect</button>
+                            <button type="button" class="btn-secondary" id="startVmBtn">Start VM</button>
+                        </div>
+                    </form>
+
+                    <p class="note">
+                        Defaults to your isolated VMPal VM at <code>http://localhost:8000</code>. Switch to a Droplet or
+                        Tailscale URL anytime from <strong>Magneto → Change Server URL…</strong>.
+                    </p>
+                </div>
+
+                <!-- AI Agents / MCP Panel -->
+                <div class="panel" id="panel-mcp">
+                    <div class="status">
+                        <span class="dot off" id="mcpDot"></span>
+                        <span id="mcpStatusText">MCP HTTP server is off</span>
+                    </div>
+
+                    <form id="mcpForm">
+                        <label class="check">
+                            <input id="mcpEnabled" type="checkbox" />
+                            <span>Enable built-in HTTP MCP server on localhost (127.0.0.1 only)</span>
+                        </label>
+
+                        <div class="row">
+                            <div>
+                                <label for="apiToken">
+                                    Magneto API Token <span id="tokenHint" style="color: #71717a"></span>
+                                </label>
+                                <input id="apiToken" type="password" placeholder="mg_… (leave blank to keep saved)" />
+                            </div>
+                            <div>
+                                <label for="mcpPort">HTTP Port</label>
+                                <input id="mcpPort" type="number" min="1024" max="65535" value="42070" />
+                            </div>
+                        </div>
+
+                        <div class="actions">
+                            <button type="submit" class="btn-primary" id="saveMcpBtn">Save MCP Settings</button>
+                            <button type="button" class="btn-secondary" id="testMcpBtn">Test Connection</button>
+                        </div>
+                    </form>
+
+                    <div class="snippet-box">
+                        <div class="snippet-head">
+                            <span>Streamable HTTP MCP config (while Magneto.app is running)</span>
+                            <button type="button" class="btn-secondary btn-sm" id="copyHttpBtn">Copy</button>
+                        </div>
+                        <pre id="httpSnippet"></pre>
+
+                        <div class="snippet-head">
+                            <span>Stdio MCP config (spawns on demand, auto-wakes VM)</span>
+                            <button type="button" class="btn-secondary btn-sm" id="copyStdioBtn">Copy</button>
+                        </div>
+                        <pre id="stdioSnippet"></pre>
+                    </div>
+
+                    <p class="note">
+                        Exposes 20 tools covering transfers (magnets, URLs, yt-dlp), vault file management, and RSS
+                        automation. Generate a token inside <strong>Settings → API Token</strong> and click
+                        <strong>Use for Desktop MCP</strong> for one-click setup.
+                    </p>
+                </div>
             </div>
         </div>
 
         <script>
             const desktop = window.magnetoDesktop;
             const params = new URLSearchParams(window.location.search);
-            const settingsMode = params.get('mode') === 'settings';
+            const mode = params.get('mode') || 'offline';
+            const isSettingsView = mode === 'settings' || mode === 'mcp';
 
             const dot = document.getElementById('dot');
             const statusText = document.getElementById('statusText');
@@ -254,14 +401,96 @@
             const autoStartInput = document.getElementById('autoStartVm');
             const startVmBtn = document.getElementById('startVmBtn');
             const connectBtn = document.getElementById('connectBtn');
+            const backToAppBtn = document.getElementById('backToAppBtn');
+            const tabsBar = document.getElementById('tabsBar');
+
+            const mcpDot = document.getElementById('mcpDot');
+            const mcpStatusText = document.getElementById('mcpStatusText');
+            const mcpEnabledInput = document.getElementById('mcpEnabled');
+            const mcpPortInput = document.getElementById('mcpPort');
+            const apiTokenInput = document.getElementById('apiToken');
+            const tokenHint = document.getElementById('tokenHint');
+            const httpSnippetEl = document.getElementById('httpSnippet');
+            const stdioSnippetEl = document.getElementById('stdioSnippet');
 
             let pollTimer = null;
             let autoStartAttempted = false;
+            let stdioInfo = { command: 'Magneto', args: ['--mcp'] };
+
+            function switchTab(name) {
+                document.querySelectorAll('.tab').forEach((btn) => {
+                    btn.classList.toggle('active', btn.dataset.tab === name);
+                });
+                document.querySelectorAll('.panel').forEach((panel) => {
+                    panel.classList.toggle('active', panel.id === `panel-${name}`);
+                });
+                subtitle.textContent =
+                    name === 'mcp' ? 'Expose Magneto to AI agents via MCP' : 'Server & VM connection settings';
+            }
+
+            document.querySelectorAll('.tab').forEach((btn) => {
+                btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+            });
+
+            backToAppBtn.addEventListener('click', () => {
+                void desktop.connectNow();
+            });
 
             function setStatus(text, state) {
                 statusText.textContent = text;
                 dot.className = 'dot' + (state ? ' ' + state : '');
             }
+
+            function renderMcpStatus(mcpStatus) {
+                if (mcpStatus?.running) {
+                    mcpDot.className = 'dot ok';
+                    mcpStatusText.textContent = `Running at ${mcpStatus.url}`;
+                } else if (mcpStatus?.error) {
+                    mcpDot.className = 'dot err';
+                    mcpStatusText.textContent = `Error: ${mcpStatus.error}`;
+                } else {
+                    mcpDot.className = 'dot off';
+                    mcpStatusText.textContent = 'HTTP MCP server is off (stdio --mcp still works when token is saved)';
+                }
+            }
+
+            function renderSnippets() {
+                const port = Number(mcpPortInput.value) || 42070;
+                const httpCfg = {
+                    mcpServers: {
+                        magneto: {
+                            url: `http://127.0.0.1:${port}/mcp`,
+                        },
+                    },
+                };
+                const stdioCfg = {
+                    mcpServers: {
+                        magneto: {
+                            command: stdioInfo.command,
+                            args: stdioInfo.args,
+                        },
+                    },
+                };
+                httpSnippetEl.textContent = JSON.stringify(httpCfg, null, 2);
+                stdioSnippetEl.textContent = JSON.stringify(stdioCfg, null, 2);
+            }
+
+            async function copySnippet(text, btn) {
+                await navigator.clipboard.writeText(text);
+                const prev = btn.textContent;
+                btn.textContent = 'Copied!';
+                setTimeout(() => {
+                    btn.textContent = prev;
+                }, 1500);
+            }
+
+            document.getElementById('copyHttpBtn').addEventListener('click', (e) => {
+                void copySnippet(httpSnippetEl.textContent, e.currentTarget);
+            });
+            document.getElementById('copyStdioBtn').addEventListener('click', (e) => {
+                void copySnippet(stdioSnippetEl.textContent, e.currentTarget);
+            });
+            mcpPortInput.addEventListener('input', renderSnippets);
 
             async function checkAndConnect(allowAutoStart) {
                 const url = serverInput.value.trim();
@@ -271,7 +500,7 @@
                 if (ok) {
                     setStatus('Connected! Opening Magneto…', 'ok');
                     clearInterval(pollTimer);
-                    if (!settingsMode) {
+                    if (!isSettingsView) {
                         await desktop.connectNow();
                     }
                     return;
@@ -335,10 +564,42 @@
                 }
             });
 
+            document.getElementById('mcpForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const btn = document.getElementById('saveMcpBtn');
+                btn.disabled = true;
+                const res = await desktop.saveMcpConfig({
+                    mcpEnabled: mcpEnabledInput.checked,
+                    mcpPort: Number(mcpPortInput.value),
+                    apiToken: apiTokenInput.value.trim(),
+                });
+                btn.disabled = false;
+                if (!res.ok) {
+                    mcpDot.className = 'dot err';
+                    mcpStatusText.textContent = res.message || 'Could not save MCP settings';
+                    return;
+                }
+                apiTokenInput.value = '';
+                tokenHint.textContent = res.hasApiToken ? `(saved: ${res.apiTokenPrefix})` : '(not set)';
+                renderMcpStatus(res.mcpStatus);
+                renderSnippets();
+            });
+
+            document.getElementById('testMcpBtn').addEventListener('click', async () => {
+                const btn = document.getElementById('testMcpBtn');
+                btn.disabled = true;
+                mcpDot.className = 'dot';
+                mcpStatusText.textContent = 'Testing bearer token against /api/status…';
+                const res = await desktop.testMcpApi();
+                btn.disabled = false;
+                mcpDot.className = res.ok ? 'dot ok' : 'dot err';
+                mcpStatusText.textContent = res.message;
+            });
+
             function startPolling() {
                 clearInterval(pollTimer);
                 pollTimer = setInterval(() => {
-                    if (!settingsMode) {
+                    if (!isSettingsView) {
                         void checkAndConnect(false);
                     }
                 }, 2000);
@@ -362,12 +623,23 @@
                 const pal = THEME_PALETTES[cfg.theme] || THEME_PALETTES.orange;
                 document.documentElement.style.setProperty('--accent-300', pal[0]);
                 document.documentElement.style.setProperty('--accent-400', pal[1]);
+
                 serverInput.value = cfg.serverUrl;
                 vmInput.value = cfg.vmName;
                 autoStartInput.checked = Boolean(cfg.autoStartVm);
+                mcpEnabledInput.checked = Boolean(cfg.mcpEnabled);
+                mcpPortInput.value = cfg.mcpPort || 42070;
+                tokenHint.textContent = cfg.hasApiToken ? `(saved: ${cfg.apiTokenPrefix})` : '(not set)';
+                if (cfg.stdioInfo) {
+                    stdioInfo = cfg.stdioInfo;
+                }
+                renderMcpStatus(cfg.mcpStatus);
+                renderSnippets();
 
-                if (settingsMode) {
-                    subtitle.textContent = 'Server & VM connection settings';
+                if (isSettingsView) {
+                    tabsBar.style.display = 'grid';
+                    backToAppBtn.style.display = 'inline-flex';
+                    switchTab(mode === 'mcp' ? 'mcp' : 'server');
                     const ok = await desktop.checkHealth(cfg.serverUrl);
                     setStatus(
                         ok ? `Online at ${cfg.serverUrl}` : `Not reachable at ${cfg.serverUrl}`,

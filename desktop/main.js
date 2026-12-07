@@ -4,12 +4,18 @@ const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
 const { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, shell, Tray } = require('electron');
+const { runStdioMcpServer, startHttpMcpServer } = require('./mcp');
+
+const IS_STDIO_MCP = process.argv.includes('--mcp');
 
 const DEFAULT_CONFIG = {
     serverUrl: 'http://localhost:8000',
     vmName: 'Magneto',
     autoStartVm: true,
     theme: 'orange',
+    mcpEnabled: false,
+    mcpPort: 42070,
+    apiToken: '',
     windowBounds: { width: 1280, height: 840 },
 };
 
@@ -22,11 +28,15 @@ let activeTransfersCount = 0;
 let pendingMagnetUrl = null;
 let pendingTorrentPath = null;
 let isQuitting = false;
+let httpMcpHandle = null;
+let mcpStatus = { running: false, url: null, error: null };
 
-// Ensure single instance...
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-    app.quit();
+// Single-instance lock applies only to the GUI app, never headless --mcp stdio workers...
+if (!IS_STDIO_MCP) {
+    const gotLock = app.requestSingleInstanceLock();
+    if (!gotLock) {
+        app.quit();
+    }
 }
 
 function configPath() {
@@ -45,13 +55,17 @@ function loadConfig() {
     } catch {
         config = { ...DEFAULT_CONFIG };
     }
-    config.serverUrl = normalizeServerUrl(config.serverUrl) || DEFAULT_CONFIG.serverUrl;
+    config.serverUrl = normalizeServerUrl(process.env.MAGNETO_URL || config.serverUrl) || DEFAULT_CONFIG.serverUrl;
+    if (process.env.MAGNETO_API_TOKEN) {
+        config.apiToken = process.env.MAGNETO_API_TOKEN.trim();
+    }
+    config.mcpPort = normalizePort(config.mcpPort) || DEFAULT_CONFIG.mcpPort;
 }
 
 function saveConfigToDisk() {
     try {
         fs.mkdirSync(path.dirname(configPath()), { recursive: true });
-        fs.writeFileSync(configPath(), JSON.stringify(config, null, 2));
+        fs.writeFileSync(configPath(), JSON.stringify(config, null, 2), { mode: 0o600 });
     } catch {
         // Best-effort persistence
     }
@@ -66,6 +80,23 @@ function normalizeServerUrl(raw) {
         return parsed.origin;
     } catch {
         return null;
+    }
+}
+
+function normalizePort(raw) {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1024 || n > 65535) {
+        return null;
+    }
+    return n;
+}
+
+function isLocalUrl(raw) {
+    try {
+        const u = new URL(raw);
+        return u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    } catch {
+        return false;
     }
 }
 
@@ -104,8 +135,7 @@ function startVmpalVm(vmName) {
                 resolve({ ok: true });
                 return;
             }
-            // Fall back to opening VMPal.app if CLI isn't available...
-            if (fs.existsSync('/Applications/VMPal.app')) {
+            if (!IS_STDIO_MCP && fs.existsSync('/Applications/VMPal.app')) {
                 void shell.openPath('/Applications/VMPal.app');
             }
             resolve({
@@ -114,6 +144,67 @@ function startVmpalVm(vmName) {
             });
         });
     });
+}
+
+async function ensureServerReady() {
+    if (await probeHealth(config.serverUrl, 1500)) {
+        return true;
+    }
+    if (!config.autoStartVm || !isLocalUrl(config.serverUrl)) {
+        return false;
+    }
+    const res = await startVmpalVm(config.vmName);
+    if (!res.ok) {
+        return false;
+    }
+    for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        if (await probeHealth(config.serverUrl, 1500)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+async function reconcileHttpMcpServer() {
+    if (httpMcpHandle) {
+        await httpMcpHandle.close();
+        httpMcpHandle = null;
+    }
+    if (!config.mcpEnabled) {
+        mcpStatus = { running: false, url: null, error: null };
+        updateTrayMenu();
+        return mcpStatus;
+    }
+    try {
+        httpMcpHandle = await startHttpMcpServer({
+            port: config.mcpPort,
+            getConfig: () => config,
+            ensureServerReady,
+        });
+        mcpStatus = { running: true, url: httpMcpHandle.url, error: null };
+    } catch (err) {
+        mcpStatus = {
+            running: false,
+            url: null,
+            error: err instanceof Error ? err.message : String(err),
+        };
+    }
+    updateTrayMenu();
+    return mcpStatus;
+}
+
+function getStdioCommandInfo() {
+    if (app.isPackaged) {
+        return {
+            command: process.execPath,
+            args: ['--mcp'],
+        };
+    }
+    return {
+        command: process.execPath,
+        args: [__dirname, '--mcp'],
+    };
 }
 
 function isOnMagnetoServer() {
@@ -149,13 +240,13 @@ async function openServerOrSplash(targetPath = '/') {
     }
 }
 
-function openServerSettings() {
+function openDesktopSettings(mode = 'settings') {
     focusMainWindow();
     if (!mainWindow || mainWindow.isDestroyed()) {
         return;
     }
     void mainWindow.loadFile(path.join(__dirname, 'offline.html'), {
-        query: { mode: 'settings' },
+        query: { mode },
     });
 }
 
@@ -250,7 +341,6 @@ function createWindow() {
     mainWindow.on('move', persistWindowBounds);
 
     mainWindow.on('close', (event) => {
-        // On macOS, keep Magneto alive in the menu bar / Dock unless explicitly quitting...
         if (process.platform === 'darwin' && !isQuitting) {
             event.preventDefault();
             mainWindow.hide();
@@ -278,7 +368,6 @@ function createWindow() {
     });
 
     mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL) => {
-        // Ignore aborted navigations (-3); otherwise fall back to offline screen...
         if (errorCode === -3) {
             return;
         }
@@ -303,7 +392,6 @@ function createWindow() {
         }
     });
 
-    // Track file downloads with macOS Dock progress bar & completion bounce...
     mainWindow.webContents.session.on('will-download', (_event, item) => {
         item.on('updated', () => {
             if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -350,7 +438,11 @@ function buildMenu() {
                           {
                               label: 'Change Server URL…',
                               accelerator: 'CmdOrCtrl+,',
-                              click: () => openServerSettings(),
+                              click: () => openDesktopSettings('settings'),
+                          },
+                          {
+                              label: 'AI Agents (MCP Server)…',
+                              click: () => openDesktopSettings('mcp'),
                           },
                           {
                               label: `Start VMPal VM (${config.vmName})`,
@@ -442,9 +534,12 @@ function updateTrayMenu() {
             ? `${activeTransfersCount} active transfer${activeTransfersCount === 1 ? '' : 's'}`
             : 'No active transfers';
 
+    const mcpLabel = mcpStatus.running ? `MCP: On (:${config.mcpPort})` : 'MCP: Off';
+
     tray.setContextMenu(
         Menu.buildFromTemplate([
             { label: statusLabel, enabled: false },
+            { label: mcpLabel, enabled: false },
             { type: 'separator' },
             { label: 'Open Magneto', click: () => focusMainWindow() },
             { label: 'New Transfer…', click: () => triggerNewTransfer() },
@@ -453,7 +548,8 @@ function updateTrayMenu() {
             { label: 'Transfers', click: () => navigateTo('/transfers') },
             { label: 'RSS Automation', click: () => navigateTo('/rss') },
             { type: 'separator' },
-            { label: 'Change Server URL…', click: () => openServerSettings() },
+            { label: 'AI Agents (MCP Server)…', click: () => openDesktopSettings('mcp') },
+            { label: 'Change Server URL…', click: () => openDesktopSettings('settings') },
             { label: `Start VMPal VM (${config.vmName})`, click: () => void startVmpalVm(config.vmName) },
             { type: 'separator' },
             {
@@ -489,7 +585,11 @@ ipcMain.on('magneto:set-active-count', (_event, count) => {
 });
 
 ipcMain.on('magneto:open-server-settings', () => {
-    openServerSettings();
+    openDesktopSettings('settings');
+});
+
+ipcMain.on('magneto:open-mcp-settings', () => {
+    openDesktopSettings('mcp');
 });
 
 ipcMain.on('magneto:set-theme', (_event, theme) => {
@@ -500,6 +600,22 @@ ipcMain.on('magneto:set-theme', (_event, theme) => {
         config.theme = clean;
         saveConfigToDisk();
     }
+});
+
+ipcMain.handle('magneto:set-api-token', async (event, token) => {
+    const senderUrl = event.senderFrame?.url || '';
+    if (!senderUrl.startsWith(config.serverUrl) && !senderUrl.startsWith('file://')) {
+        return { ok: false, message: 'Unauthorized origin' };
+    }
+    const clean = String(token || '').trim();
+    if (!clean.startsWith('mg_')) {
+        return { ok: false, message: 'Token must start with mg_' };
+    }
+    config.apiToken = clean;
+    config.mcpEnabled = true;
+    saveConfigToDisk();
+    const status = await reconcileHttpMcpServer();
+    return { ok: true, mcpStatus: status };
 });
 
 function assertSplashSender(event) {
@@ -514,10 +630,16 @@ ipcMain.handle('magneto:get-config', (event) => {
         vmName: config.vmName,
         autoStartVm: config.autoStartVm,
         theme: config.theme || 'orange',
+        mcpEnabled: Boolean(config.mcpEnabled),
+        mcpPort: config.mcpPort,
+        hasApiToken: Boolean(config.apiToken),
+        apiTokenPrefix: config.apiToken ? `${config.apiToken.slice(0, 10)}••••` : '',
+        mcpStatus,
+        stdioInfo: getStdioCommandInfo(),
     };
 });
 
-ipcMain.handle('magneto:save-config', (event, next) => {
+ipcMain.handle('magneto:save-config', async (event, next) => {
     if (!assertSplashSender(event)) return { ok: false, message: 'Unauthorized' };
     const normalized = normalizeServerUrl(next?.serverUrl);
     if (!normalized) {
@@ -530,6 +652,55 @@ ipcMain.handle('magneto:save-config', (event, next) => {
     buildMenu();
     updateTrayMenu();
     return { ok: true, config };
+});
+
+ipcMain.handle('magneto:save-mcp-config', async (event, next) => {
+    if (!assertSplashSender(event)) return { ok: false, message: 'Unauthorized' };
+    const port = normalizePort(next?.mcpPort ?? config.mcpPort);
+    if (!port) {
+        return { ok: false, message: 'MCP port must be an integer between 1024 and 65535.' };
+    }
+    config.mcpEnabled = Boolean(next?.mcpEnabled);
+    config.mcpPort = port;
+    if (typeof next?.apiToken === 'string' && next.apiToken.trim() !== '') {
+        config.apiToken = next.apiToken.trim();
+    }
+    if (next?.clearToken) {
+        config.apiToken = '';
+    }
+    saveConfigToDisk();
+    const status = await reconcileHttpMcpServer();
+    return {
+        ok: true,
+        mcpStatus: status,
+        hasApiToken: Boolean(config.apiToken),
+        apiTokenPrefix: config.apiToken ? `${config.apiToken.slice(0, 10)}••••` : '',
+    };
+});
+
+ipcMain.handle('magneto:test-mcp-api', async (event) => {
+    if (!assertSplashSender(event)) return { ok: false, message: 'Unauthorized' };
+    if (!config.apiToken) {
+        return { ok: false, message: 'Save a Magneto API token first (Settings → Generate API token).' };
+    }
+    try {
+        const res = await fetch(new URL('/api/status', config.serverUrl), {
+            headers: {
+                Accept: 'application/json',
+                Authorization: `Bearer ${config.apiToken}`,
+            },
+        });
+        if (!res.ok) {
+            return { ok: false, message: `Server returned HTTP ${res.status}. Check your API token.` };
+        }
+        const data = await res.json();
+        return {
+            ok: true,
+            message: `Authenticated as ${data?.user?.name || 'owner'} · Scanner: ${data?.scanner_engine || 'noop'} · Active transfers: ${data?.active_transfers ?? 0}`,
+        };
+    } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
 });
 
 ipcMain.handle('magneto:check-health', async (event, url) => {
@@ -548,51 +719,68 @@ ipcMain.handle('magneto:connect-now', async (event) => {
     return true;
 });
 
-// macOS protocol & file handlers (can fire before app is ready!)
-app.on('open-url', (event, url) => {
-    event.preventDefault();
-    if (app.isReady() && mainWindow) {
-        deliverMagnet(url);
-    } else {
-        pendingMagnetUrl = url;
-    }
-});
+if (!IS_STDIO_MCP) {
+    app.on('open-url', (event, url) => {
+        event.preventDefault();
+        if (app.isReady() && mainWindow) {
+            deliverMagnet(url);
+        } else {
+            pendingMagnetUrl = url;
+        }
+    });
 
-app.on('open-file', (event, filePath) => {
-    event.preventDefault();
-    if (app.isReady() && mainWindow) {
-        deliverTorrentFile(filePath);
-    } else {
-        pendingTorrentPath = filePath;
-    }
-});
+    app.on('open-file', (event, filePath) => {
+        event.preventDefault();
+        if (app.isReady() && mainWindow) {
+            deliverTorrentFile(filePath);
+        } else {
+            pendingTorrentPath = filePath;
+        }
+    });
 
-app.on('second-instance', (_event, argv) => {
-    focusMainWindow();
-    const magnetArg = argv.find((a) => a.toLowerCase().startsWith('magnet:?'));
-    if (magnetArg) {
-        deliverMagnet(magnetArg);
-    }
-    const torrentArg = argv.find((a) => a.toLowerCase().endsWith('.torrent'));
-    if (torrentArg) {
-        deliverTorrentFile(torrentArg);
-    }
-});
+    app.on('second-instance', (_event, argv) => {
+        focusMainWindow();
+        const magnetArg = argv.find((a) => a.toLowerCase().startsWith('magnet:?'));
+        if (magnetArg) {
+            deliverMagnet(magnetArg);
+        }
+        const torrentArg = argv.find((a) => a.toLowerCase().endsWith('.torrent'));
+        if (torrentArg) {
+            deliverTorrentFile(torrentArg);
+        }
+    });
 
-app.on('before-quit', () => {
-    isQuitting = true;
-});
+    app.on('before-quit', () => {
+        isQuitting = true;
+        if (httpMcpHandle) {
+            void httpMcpHandle.close();
+        }
+    });
 
-app.on('activate', () => {
-    focusMainWindow();
-});
+    app.on('activate', () => {
+        focusMainWindow();
+    });
+}
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
     loadConfig();
+
+    if (IS_STDIO_MCP) {
+        if (process.platform === 'darwin' && app.dock) {
+            app.dock.hide();
+        }
+        await runStdioMcpServer({
+            getConfig: () => config,
+            ensureServerReady,
+        });
+        return;
+    }
+
     if (app.isPackaged) {
         app.setAsDefaultProtocolClient('magnet');
     }
     buildMenu();
     createTray();
+    await reconcileHttpMcpServer();
     createWindow();
 });

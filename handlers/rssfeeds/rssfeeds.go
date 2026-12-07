@@ -52,6 +52,10 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"feeds": feeds})
+	}
+
 	return inertia.Render("RSS/Index", inertia.Props{
 		"feeds": feeds,
 	})
@@ -109,6 +113,19 @@ func Store(r *web.Request) *web.Response {
 	created, pollErr := actions.PollRSSFeed(r, &feed)
 	for _, tr := range created {
 		_, _ = queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID})
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		var pollError string
+		if pollErr != nil {
+			pollError = pollErr.Error()
+		}
+		return web.Created(map[string]any{
+			"feed":       feed,
+			"queued":     len(created),
+			"transfers":  created,
+			"poll_error": pollError,
+		})
 	}
 
 	switch {
@@ -183,6 +200,10 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"feed": feed})
+	}
+
 	inertia.Flash(r, "toast", fmt.Sprintf("Updated RSS feed %q.", feed.Name))
 
 	return web.RedirectRoute("rss.index")
@@ -199,6 +220,10 @@ func Destroy(r *web.Request) *web.Response {
 
 	if err := model.Delete(r, &feed); err != nil {
 		return web.Fail(err)
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"deleted": true, "id": feed.ID})
 	}
 
 	inertia.Flash(r, "toast", fmt.Sprintf("Deleted RSS feed %q.", feed.Name))

@@ -8,8 +8,13 @@
     "scripts": {
         "build:icons": "node scripts/generate-icons.mjs",
         "start": "electron .",
+        "mcp": "electron . --mcp",
         "pack": "npm run build:icons && electron-builder --mac dir",
         "dist": "npm run build:icons && electron-builder --mac dmg"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.12.1",
+        "zod": "^3.25.0"
     },
     "devDependencies": {
         "electron": "^35.1.5",
@@ -23,6 +28,7 @@
         },
         "files": [
             "main.js",
+            "mcp.js",
             "preload.js",
             "offline.html",
             "assets/**/*"

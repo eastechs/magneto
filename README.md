@@ -85,3 +85,11 @@ npm --prefix desktop run pack
 # Build distributable .dmg
 npm --prefix desktop run dist
 ```
+
+### Built-in MCP Server for AI Agents
+
+`Magneto.app` exposes a 20-tool MCP server (transfers, vault file management, and RSS automation) over **both**:
+- **Streamable HTTP** (`http://127.0.0.1:42070/mcp`, loopback-only, toggleable from **Magneto → AI Agents (MCP Server)…** or the menu bar tray)
+- **Stdio** (`Magneto.app/Contents/MacOS/Magneto --mcp`, spawns on demand and auto-wakes your VMPal VM if asleep)
+
+Generate a personal API token under **Settings → API Token** and click **Use for Desktop MCP** to connect it in one click, then copy either MCP JSON config snippet from **AI Agents (MCP Server)…**.

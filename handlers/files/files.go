@@ -88,6 +88,17 @@ func Index(r *web.Request) *web.Response {
 	}
 	sortEntries(entries, sortBy, sortDir)
 
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{
+			"current_path": norm,
+			"parent_path":  parentPath(norm),
+			"entries":      entries,
+			"search":       searchQuery,
+			"sort":         sortBy,
+			"dir":          sortDir,
+		})
+	}
+
 	return inertia.Render("Files/Index", inertia.Props{
 		"currentPath": norm,
 		"parentPath":  parentPath(norm),
@@ -143,6 +154,10 @@ func Destroy(r *web.Request) *web.Response {
 			redirectParent = parentPath(norm)
 		}
 		deleted++
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"deleted": deleted})
 	}
 
 	if deleted == 1 {

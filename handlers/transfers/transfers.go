@@ -249,6 +249,9 @@ func Destroy(r *web.Request) *web.Response {
 		if err := model.Save(r, &transfer); err != nil {
 			return web.Fail(err)
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			return web.JSON(map[string]any{"status": "cancelling", "transfer": transfer})
+		}
 		inertia.Flash(r, "toast", fmt.Sprintf("Cancelling %q...", transfer.Name))
 		return web.RedirectRoute("dashboard")
 	}
@@ -269,6 +272,10 @@ func Destroy(r *web.Request) *web.Response {
 
 	if err := model.Delete(r, &transfer); err != nil {
 		return web.Fail(err)
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"deleted": true, "id": transfer.ID, "deleted_files": opts.DeleteFiles})
 	}
 
 	if opts.DeleteFiles {

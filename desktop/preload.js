@@ -11,8 +11,14 @@ const api = {
     setTheme(theme) {
         ipcRenderer.send('magneto:set-theme', String(theme || 'orange'));
     },
+    setApiToken(token) {
+        return ipcRenderer.invoke('magneto:set-api-token', String(token || ''));
+    },
     openServerSettings() {
         ipcRenderer.send('magneto:open-server-settings');
+    },
+    openMcpSettings() {
+        ipcRenderer.send('magneto:open-mcp-settings');
     },
     onOpenNewTransfer(callback) {
         const listener = () => callback();
@@ -34,6 +40,8 @@ const api = {
 if (isLocalSplash) {
     api.getConfig = () => ipcRenderer.invoke('magneto:get-config');
     api.saveConfig = (next) => ipcRenderer.invoke('magneto:save-config', next);
+    api.saveMcpConfig = (next) => ipcRenderer.invoke('magneto:save-mcp-config', next);
+    api.testMcpApi = () => ipcRenderer.invoke('magneto:test-mcp-api');
     api.checkHealth = (url) => ipcRenderer.invoke('magneto:check-health', url);
     api.startVm = (vmName) => ipcRenderer.invoke('magneto:start-vm', vmName);
     api.connectNow = () => ipcRenderer.invoke('magneto:connect-now');

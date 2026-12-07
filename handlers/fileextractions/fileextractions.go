@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
@@ -41,6 +42,10 @@ func Store(r *web.Request) *web.Response {
 			return web.Invalid("path", err.Error())
 		}
 		return web.Fail(err)
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"extracted_path": extractedRel})
 	}
 
 	inertia.Flash(r, "toast", fmt.Sprintf("Extracted into %q.", path.Base(extractedRel)))

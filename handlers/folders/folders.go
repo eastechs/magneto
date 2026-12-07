@@ -46,6 +46,10 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.Created(map[string]any{"path": rel, "name": name})
+	}
+
 	inertia.Flash(r, "toast", fmt.Sprintf("Created folder %q.", name))
 
 	if parent != "" {

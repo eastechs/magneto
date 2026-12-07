@@ -1,0 +1,460 @@
+const http = require('node:http');
+const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
+const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
+const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
+const { z } = require('zod');
+
+function textResult(data, isError = false) {
+    const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    return {
+        isError,
+        content: [{ type: 'text', text }],
+    };
+}
+
+async function callMagnetoApi({ getConfig, ensureServerReady }, method, endpoint, body) {
+    const cfg = getConfig();
+    if (!cfg.apiToken) {
+        throw new Error(
+            'Magneto API token is not configured in Magneto Desktop. Open Magneto → Settings → Generate API token, then click "Use for Desktop MCP" (or paste it in Magneto → AI Agents / MCP).',
+        );
+    }
+
+    if (ensureServerReady) {
+        const ready = await ensureServerReady();
+        if (!ready) {
+            throw new Error(`Magneto server at ${cfg.serverUrl} is not reachable.`);
+        }
+    }
+
+    const url = new URL(endpoint, cfg.serverUrl);
+    const headers = {
+        Accept: 'application/json',
+        Authorization: `Bearer ${cfg.apiToken}`,
+    };
+    const init = { method, headers };
+    if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(body);
+    }
+
+    const res = await fetch(url, init);
+    const raw = await res.text();
+    let parsed = null;
+    try {
+        parsed = raw ? JSON.parse(raw) : null;
+    } catch {
+        parsed = null;
+    }
+
+    if (!res.ok) {
+        const detail =
+            parsed?.message ||
+            (parsed?.errors ? JSON.stringify(parsed.errors) : null) ||
+            raw.slice(0, 400) ||
+            `HTTP ${res.status}`;
+        throw new Error(`Magneto API ${method} ${endpoint} failed (${res.status}): ${detail}`);
+    }
+
+    return parsed ?? { ok: true };
+}
+
+function createMagnetoMcpServer(deps) {
+    const server = new McpServer({
+        name: 'magneto',
+        version: '1.0.0',
+    });
+
+    const api = (method, endpoint, body) => callMagnetoApi(deps, method, endpoint, body);
+
+    const wrap = (fn) => async (args) => {
+        try {
+            const data = await fn(args || {});
+            return textResult(data, false);
+        } catch (err) {
+            return textResult(err instanceof Error ? err.message : String(err), true);
+        }
+    };
+
+    // --- Status ---
+    server.tool(
+        'magneto_status',
+        'Get Magneto server health, vault disk usage/free space, ClamAV scanner engine, yt-dlp availability/version, active transfers count, and RSS feed count.',
+        {},
+        wrap(() => api('GET', '/api/status')),
+    );
+
+    // --- Transfers ---
+    server.tool(
+        'magneto_list_transfers',
+        'List Magneto downloads/transfers (newest first), optionally filtered by status (e.g. downloading, completed, failed, quarantined).',
+        {
+            status: z
+                .string()
+                .optional()
+                .describe(
+                    'Optional status filter: queued, fetching_metadata, downloading, scanning, extracting, completed, failed, cancelled, quarantined',
+                ),
+        },
+        wrap(async ({ status }) => {
+            const res = await api('GET', '/api/transfers');
+            let transfers = Array.isArray(res.transfers) ? res.transfers : [];
+            if (status) {
+                const want = status.toLowerCase().trim();
+                transfers = transfers.filter((t) => String(t.status || '').toLowerCase() === want);
+            }
+            return { count: transfers.length, transfers };
+        }),
+    );
+
+    server.tool(
+        'magneto_add_transfer',
+        'Queue one or more downloads in Magneto: magnet:? links, direct HTTP/HTTPS file URLs, or video/audio pages via yt-dlp (YouTube, Vimeo, Twitch, etc., auto-detected or forced with use_ytdlp).',
+        {
+            source: z
+                .string()
+                .min(1)
+                .describe('Magnet link, direct URL, or video/audio URL (newline-separated for multiple).'),
+            target_dir: z
+                .string()
+                .optional()
+                .describe('Optional destination folder inside the Magneto vault (blank for root).'),
+            use_ytdlp: z
+                .boolean()
+                .optional()
+                .describe('Force yt-dlp media extraction for non-auto-detected video/audio sites.'),
+            media_format: z
+                .enum(['best', '1080p', '720p', 'audio'])
+                .optional()
+                .describe('Quality preset when downloading via yt-dlp: best (MP4), 1080p, 720p, or audio (MP3).'),
+            auto_extract: z
+                .boolean()
+                .optional()
+                .describe('Automatically extract archives (.zip, .tar.*, .rar, .7z) after clean threat scan.'),
+            delete_archive_after_extract: z
+                .boolean()
+                .optional()
+                .describe('Delete original archive file after successful extraction.'),
+        },
+        wrap((args) => api('POST', '/api/transfers', args)),
+    );
+
+    server.tool(
+        'magneto_delete_transfer',
+        'Cancel an active transfer, or remove a finished/failed/quarantined transfer from history. Set delete_files=true to also delete downloaded/extracted files from the vault.',
+        {
+            transfer_id: z.number().int().positive().describe('Numeric ID of the transfer.'),
+            delete_files: z
+                .boolean()
+                .optional()
+                .describe('Also permanently delete downloaded/extracted files on disk.'),
+        },
+        wrap(({ transfer_id, delete_files }) => {
+            const suffix = delete_files ? '?delete_files=1' : '';
+            return api('DELETE', `/api/transfers/${transfer_id}${suffix}`);
+        }),
+    );
+
+    server.tool(
+        'magneto_retry_transfer',
+        'Retry a failed, cancelled, or completed transfer.',
+        {
+            transfer_id: z.number().int().positive().describe('Numeric ID of the transfer to retry.'),
+        },
+        wrap(({ transfer_id }) => api('POST', `/api/transfers/${transfer_id}/retry`, {})),
+    );
+
+    server.tool(
+        'magneto_rescan_transfer',
+        'Re-run the configured malware/threat scanner (e.g. ClamAV) on a transfer’s downloaded files.',
+        {
+            transfer_id: z.number().int().positive().describe('Numeric ID of the transfer to scan.'),
+        },
+        wrap(({ transfer_id }) => api('POST', `/api/transfers/${transfer_id}/scan`, {})),
+    );
+
+    server.tool(
+        'magneto_clear_finished_transfers',
+        'Remove all completed, failed, and cancelled transfers from transfer history (keeps vault files and quarantined items).',
+        {},
+        wrap(() => api('POST', '/api/transfers/clear-completed', {})),
+    );
+
+    // --- Files & Vault ---
+    server.tool(
+        'magneto_list_files',
+        'List files and folders inside the Magneto vault at a relative path (empty string for root).',
+        {
+            path: z.string().optional().describe('Relative folder path inside the vault (omit or "" for root).'),
+            sort: z.enum(['name', 'size', 'date']).optional().describe('Sort column.'),
+            dir: z.enum(['asc', 'desc']).optional().describe('Sort direction.'),
+        },
+        wrap(({ path: relPath, sort, dir }) => {
+            const params = new URLSearchParams();
+            if (relPath) params.set('path', relPath);
+            if (sort) params.set('sort', sort);
+            if (dir) params.set('dir', dir);
+            const qs = params.toString();
+            return api('GET', `/api/files${qs ? `?${qs}` : ''}`);
+        }),
+    );
+
+    server.tool(
+        'magneto_search_files',
+        'Recursively search for files and folders across the entire Magneto vault by name.',
+        {
+            query: z.string().min(1).describe('Case-insensitive substring to search for.'),
+        },
+        wrap(({ query }) => api('GET', `/api/files?q=${encodeURIComponent(query)}`)),
+    );
+
+    server.tool(
+        'magneto_create_folder',
+        'Create a new folder inside the Magneto vault.',
+        {
+            name: z.string().min(1).describe('New folder name.'),
+            parent: z.string().optional().describe('Optional relative parent folder path (omit for root).'),
+        },
+        wrap(({ name, parent }) => api('POST', '/api/folders', { name, parent: parent || '' })),
+    );
+
+    server.tool(
+        'magneto_rename_file',
+        'Rename a file or folder inside the Magneto vault.',
+        {
+            path: z.string().min(1).describe('Relative path of the existing file or folder.'),
+            name: z.string().min(1).describe('New basename (no path separators).'),
+        },
+        wrap(({ path: relPath, name }) => api('POST', '/api/files/rename', { path: relPath, name })),
+    );
+
+    server.tool(
+        'magneto_move_files',
+        'Move one or more files/folders into another folder in the Magneto vault.',
+        {
+            paths: z.array(z.string().min(1)).min(1).describe('Relative paths to move.'),
+            destination: z.string().describe('Destination folder path inside the vault ("" for root).'),
+        },
+        wrap(({ paths, destination }) => api('POST', '/api/files/move', { paths, destination })),
+    );
+
+    server.tool(
+        'magneto_extract_archive',
+        'Extract an archive (.zip, .tar.*, .rar, .7z) inside the Magneto vault into a sibling folder.',
+        {
+            path: z.string().min(1).describe('Relative path of the archive file in the vault.'),
+        },
+        wrap(({ path: relPath }) => api('POST', '/api/files/extract', { path: relPath })),
+    );
+
+    server.tool(
+        'magneto_share_file',
+        'Generate a temporary signed expiring download URL for a single file in the Magneto vault.',
+        {
+            path: z.string().min(1).describe('Relative path of the file in the vault.'),
+            hours: z.number().int().min(1).max(168).optional().describe('Expiration in hours (1-168, default 24).'),
+        },
+        wrap(({ path: relPath, hours }) => api('POST', '/api/files/share', { path: relPath, hours: hours || 24 })),
+    );
+
+    server.tool(
+        'magneto_delete_files',
+        'Permanently delete one or more files or folders from the Magneto vault.',
+        {
+            paths: z.array(z.string().min(1)).min(1).describe('Relative paths to delete permanently.'),
+        },
+        wrap(({ paths }) => api('DELETE', '/api/files', { paths })),
+    );
+
+    // --- RSS Automation ---
+    server.tool(
+        'magneto_list_rss',
+        'List all configured RSS/Atom automation feeds.',
+        {},
+        wrap(() => api('GET', '/api/rss')),
+    );
+
+    server.tool(
+        'magneto_add_rss',
+        'Add a new RSS/Atom automation feed (polled every 10 minutes automatically) with optional put.io-style keyword filters ("," = OR, "&" = AND).',
+        {
+            name: z.string().min(1).describe('Display name for the feed.'),
+            url: z.string().url().describe('HTTP(S) URL of the RSS 2.0 or Atom feed.'),
+            target_dir: z.string().optional().describe('Destination folder inside the vault.'),
+            only_new: z
+                .boolean()
+                .optional()
+                .describe('If true, mark current feed items as seen and only transfer future items.'),
+            prune_oldest_on_low_space: z
+                .boolean()
+                .optional()
+                .describe('If true, permanently delete oldest files in target_dir when disk space is low.'),
+            include_keywords: z
+                .string()
+                .optional()
+                .describe('Case-insensitive include rule: "," for OR, "&" for AND (e.g. "720p&ubuntu,debian").'),
+            exclude_keywords: z
+                .string()
+                .optional()
+                .describe('Case-insensitive exclude rule: "," for OR, "&" for AND (e.g. "cam,sample").'),
+            auto_extract: z.boolean().optional().describe('Auto-extract downloaded archives (default true).'),
+            delete_archive_after_extract: z.boolean().optional(),
+            use_ytdlp: z.boolean().optional().describe('Force yt-dlp for items in this feed.'),
+            media_format: z.enum(['best', '1080p', '720p', 'audio']).optional(),
+        },
+        wrap((args) => api('POST', '/api/rss', args)),
+    );
+
+    server.tool(
+        'magneto_check_rss',
+        'Immediately poll an RSS automation feed and queue any new matching items.',
+        {
+            feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+        },
+        wrap(({ feed_id }) => api('POST', `/api/rss/${feed_id}/check`, {})),
+    );
+
+    server.tool(
+        'magneto_toggle_rss',
+        'Pause or resume an RSS automation feed.',
+        {
+            feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+        },
+        wrap(({ feed_id }) => api('POST', `/api/rss/${feed_id}/toggle`, {})),
+    );
+
+    server.tool(
+        'magneto_delete_rss',
+        'Delete an RSS automation feed.',
+        {
+            feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+        },
+        wrap(({ feed_id }) => api('DELETE', `/api/rss/${feed_id}`)),
+    );
+
+    return server;
+}
+
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+    return new Promise((resolve, reject) => {
+        const chunks = [];
+        let total = 0;
+        req.on('data', (chunk) => {
+            total += chunk.length;
+            if (total > maxBytes) {
+                reject(new Error('Request body too large'));
+                req.destroy();
+                return;
+            }
+            chunks.push(chunk);
+        });
+        req.on('end', () => {
+            if (chunks.length === 0) {
+                resolve(undefined);
+                return;
+            }
+            try {
+                resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+            } catch (err) {
+                reject(err);
+            }
+        });
+        req.on('error', reject);
+    });
+}
+
+function isAllowedLocalHost(hostHeader) {
+    if (!hostHeader) return true;
+    const host = String(hostHeader).toLowerCase().split(':')[0];
+    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
+}
+
+function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
+    return new Promise((resolve, reject) => {
+        const httpServer = http.createServer(async (req, res) => {
+            if (!isAllowedLocalHost(req.headers.host)) {
+                res.writeHead(403, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Forbidden host header' }));
+                return;
+            }
+
+            const url = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+
+            if (req.method === 'GET' && url.pathname === '/health') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ ok: true, server: 'magneto-mcp', endpoint: `http://127.0.0.1:${port}/mcp` }));
+                return;
+            }
+
+            if (url.pathname !== '/mcp') {
+                res.writeHead(404, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Not found; MCP endpoint is /mcp' }));
+                return;
+            }
+
+            if (req.method !== 'POST') {
+                res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST' });
+                res.end(
+                    JSON.stringify({
+                        jsonrpc: '2.0',
+                        error: { code: -32000, message: 'Method not allowed. Use POST /mcp.' },
+                        id: null,
+                    }),
+                );
+                return;
+            }
+
+            try {
+                const parsedBody = await readJsonBody(req);
+                const mcpServer = createMagnetoMcpServer({ getConfig, ensureServerReady });
+                const transport = new StreamableHTTPServerTransport({
+                    sessionIdGenerator: undefined,
+                });
+
+                res.on('close', () => {
+                    void transport.close();
+                    void mcpServer.close();
+                });
+
+                await mcpServer.connect(transport);
+                await transport.handleRequest(req, res, parsedBody);
+            } catch (err) {
+                if (!res.headersSent) {
+                    res.writeHead(500, { 'Content-Type': 'application/json' });
+                    res.end(
+                        JSON.stringify({
+                            jsonrpc: '2.0',
+                            error: { code: -32603, message: err instanceof Error ? err.message : 'Internal error' },
+                            id: null,
+                        }),
+                    );
+                }
+            }
+        });
+
+        httpServer.once('error', reject);
+        httpServer.listen(port, '127.0.0.1', () => {
+            httpServer.removeListener('error', reject);
+            resolve({
+                port,
+                url: `http://127.0.0.1:${port}/mcp`,
+                close: () =>
+                    new Promise((done) => {
+                        httpServer.close(() => done());
+                    }),
+            });
+        });
+    });
+}
+
+async function runStdioMcpServer({ getConfig, ensureServerReady }) {
+    const mcpServer = createMagnetoMcpServer({ getConfig, ensureServerReady });
+    const transport = new StdioServerTransport();
+    await mcpServer.connect(transport);
+}
+
+module.exports = {
+    createMagnetoMcpServer,
+    startHttpMcpServer,
+    runStdioMcpServer,
+};

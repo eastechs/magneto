@@ -2,6 +2,7 @@ package rssfeedchecks
 
 import (
 	"fmt"
+	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -28,6 +29,19 @@ func Store(r *web.Request) *web.Response {
 		if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID}); err != nil {
 			return web.Fail(err)
 		}
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		var pollError string
+		if pollErr != nil {
+			pollError = pollErr.Error()
+		}
+		return web.JSON(map[string]any{
+			"feed":       feed,
+			"queued":     len(created),
+			"transfers":  created,
+			"poll_error": pollError,
+		})
 	}
 
 	if pollErr != nil {

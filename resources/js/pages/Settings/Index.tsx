@@ -43,8 +43,20 @@ export default function Index({ appUrl, server }: Props) {
 
     const [copiedToken, setCopiedToken] = useState(false);
     const [copiedCurl, setCopiedCurl] = useState(false);
+    const [mcpConnected, setMcpConnected] = useState(false);
     const [savingTheme, setSavingTheme] = useState<AccentTheme | null>(null);
     const activeTheme: AccentTheme = user?.theme ?? 'orange';
+    const desktop = typeof window !== 'undefined' ? window.magnetoDesktop : undefined;
+
+    async function connectDesktopMcp(token: string) {
+        if (!desktop?.setApiToken) {
+            return;
+        }
+        const res = await desktop.setApiToken(token);
+        if (res.ok) {
+            setMcpConnected(true);
+        }
+    }
 
     function selectTheme(theme: AccentTheme) {
         if (theme === activeTheme || savingTheme !== null) {
@@ -300,6 +312,23 @@ export default function Index({ appUrl, server }: Props) {
                                     {copiedToken ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                                     {copiedToken ? 'Copied' : 'Copy'}
                                 </Button>
+                                {desktop?.setApiToken && (
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => void connectDesktopMcp(newApiToken)}
+                                    >
+                                        {mcpConnected ? (
+                                            <>
+                                                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                                                MCP Enabled
+                                            </>
+                                        ) : (
+                                            'Use for Desktop MCP'
+                                        )}
+                                    </Button>
+                                )}
                             </div>
                         </div>
                     ) : user?.api_token_prefix ? (
@@ -331,6 +360,24 @@ export default function Index({ appUrl, server }: Props) {
                             {curlSnippet}
                         </pre>
                     </div>
+
+                    {desktop?.openMcpSettings && (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-zinc-800/70">
+                            <div className="text-xs text-zinc-400">
+                                <strong className="text-zinc-200">AI Agents (MCP Server):</strong> Let coding agents
+                                manage downloads, vault files, and RSS feeds directly through Magneto Desktop.
+                            </div>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="shrink-0"
+                                onClick={() => desktop.openMcpSettings?.()}
+                            >
+                                Configure MCP…
+                            </Button>
+                        </div>
+                    )}
 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-zinc-800/70">
                         <div className="text-xs text-zinc-400">

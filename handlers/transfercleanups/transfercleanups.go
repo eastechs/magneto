@@ -36,6 +36,10 @@ func Store(r *web.Request) *web.Response {
 		removed++
 	}
 
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"cleared": removed})
+	}
+
 	if removed == 0 {
 		inertia.Flash(r, "toast", "No finished transfers to clear.")
 	} else {

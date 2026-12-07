@@ -2,6 +2,7 @@ package rssfeedtoggles
 
 import (
 	"fmt"
+	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -23,6 +24,10 @@ func Store(r *web.Request) *web.Response {
 	feed.Paused = !feed.Paused
 	if err := model.Save(r, &feed); err != nil {
 		return web.Fail(err)
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"feed": feed})
 	}
 
 	if feed.Paused {

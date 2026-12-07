@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
@@ -59,6 +60,10 @@ func Rename(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"path": newRel, "name": path.Base(newRel)})
+	}
+
 	inertia.Flash(r, "toast", fmt.Sprintf("Renamed to %q.", path.Base(newRel)))
 
 	parent := path.Dir(newRel)
@@ -87,6 +92,10 @@ func Move(r *web.Request) *web.Response {
 			return web.Invalid("destination", "Cannot move a folder into itself or outside Magneto storage.")
 		}
 		return web.Fail(err)
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"moved": len(form.Paths), "destination": dest})
 	}
 
 	if len(form.Paths) == 1 {

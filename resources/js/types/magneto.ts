@@ -248,7 +248,9 @@ export type MagnetoDesktopBridge = {
     platform: string;
     setActiveCount: (count: number) => void;
     setTheme?: (theme: AccentTheme) => void;
+    setApiToken?: (token: string) => Promise<{ ok: boolean; mcpStatus?: { running: boolean; url: string | null } }>;
     openServerSettings: () => void;
+    openMcpSettings?: () => void;
     onOpenNewTransfer: (cb: () => void) => () => void;
     onOpenMagnet: (cb: (magnetUrl: string) => void) => () => void;
     onOpenTorrent: (cb: (payload: { name: string; base64: string }) => void) => () => void;

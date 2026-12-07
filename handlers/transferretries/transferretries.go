@@ -2,6 +2,7 @@ package transferretries
 
 import (
 	"fmt"
+	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -22,6 +23,9 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if transfer.IsActive() {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			return web.JSON(map[string]any{"transfer": transfer, "message": "Transfer is already active."})
+		}
 		return web.RedirectRoute("dashboard")
 	}
 
@@ -38,6 +42,10 @@ func Store(r *web.Request) *web.Response {
 
 	if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: transfer.ID}); err != nil {
 		return web.Fail(err)
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return web.JSON(map[string]any{"transfer": transfer})
 	}
 
 	inertia.Flash(r, "toast", fmt.Sprintf("Retrying %q.", transfer.Name))
