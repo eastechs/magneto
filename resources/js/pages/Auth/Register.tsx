@@ -10,7 +10,7 @@ export default function Register() {
             <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
                 <div className="w-full max-w-md">
                     <div className="mb-6 flex flex-col items-center text-center">
-                        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400 text-zinc-950 shadow-lg shadow-amber-500/20">
+                        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-400 text-zinc-950 shadow-lg shadow-accent-500/20">
                             <Magnet className="h-6 w-6" />
                         </span>
                         <h1 className="mt-4 text-2xl font-semibold tracking-tight text-zinc-50">Set up Magneto</h1>

@@ -66,6 +66,7 @@ func Store(r *web.Request) *web.Response {
 		Email:           form.Email,
 		EmailVerifiedAt: &now,
 		Password:        hashed,
+		Theme:           "orange",
 	}
 	if err := model.Create(r, &user); err != nil {
 		return web.Fail(err)

@@ -15,10 +15,10 @@ export function Button({
     size?: ButtonSize;
 }) {
     const base =
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer';
+        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400/70 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer';
 
     const variants: Record<ButtonVariant, string> = {
-        primary: 'bg-amber-400 text-zinc-950 hover:bg-amber-300 shadow-sm shadow-amber-500/20',
+        primary: 'bg-accent-400 text-zinc-950 hover:bg-accent-300 shadow-sm shadow-accent-500/20',
         secondary: 'border border-zinc-700/80 bg-zinc-900 text-zinc-100 hover:border-zinc-600 hover:bg-zinc-800',
         ghost: 'text-zinc-300 hover:bg-zinc-800/80 hover:text-zinc-100',
         danger: 'border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 hover:text-red-200',
@@ -35,7 +35,7 @@ export function Button({
 export function TextInput({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
     return (
         <input
-            className={`w-full rounded-lg border border-zinc-800 bg-zinc-950/80 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/70 focus:outline-none focus:ring-2 focus:ring-amber-400/20 ${className}`}
+            className={`w-full rounded-lg border border-zinc-800 bg-zinc-950/80 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-accent-400/70 focus:outline-none focus:ring-2 focus:ring-accent-400/20 ${className}`}
             {...props}
         />
     );
@@ -52,7 +52,7 @@ export function TransferStatusBadge({ status }: { status: TransferStatus }) {
     const map: Record<TransferStatus, { label: string; style: string }> = {
         queued: { label: 'Queued', style: 'border-zinc-700 bg-zinc-800/80 text-zinc-300' },
         fetching_metadata: { label: 'Fetching Metadata', style: 'border-sky-500/30 bg-sky-500/10 text-sky-300' },
-        downloading: { label: 'Downloading', style: 'border-amber-400/30 bg-amber-400/10 text-amber-300' },
+        downloading: { label: 'Downloading', style: 'border-accent-400/30 bg-accent-400/10 text-accent-300' },
         scanning: { label: 'Scanning', style: 'border-indigo-400/30 bg-indigo-400/10 text-indigo-300' },
         extracting: { label: 'Extracting', style: 'border-purple-400/30 bg-purple-400/10 text-purple-300' },
         completed: { label: 'Ready', style: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' },

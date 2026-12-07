@@ -336,7 +336,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                     onClick={() => changeSort(field)}
                                     className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 capitalize transition cursor-pointer ${
                                         sort === field
-                                            ? 'bg-zinc-800 text-amber-300 font-medium'
+                                            ? 'bg-zinc-800 text-accent-300 font-medium'
                                             : 'text-zinc-400 hover:text-zinc-200'
                                     }`}
                                 >
@@ -361,7 +361,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                         {entries.length > 0 && !search && (
                             <a
                                 href={folderZipHref}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-300 transition"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-accent-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-accent-300 transition"
                             >
                                 <Archive className="h-3.5 w-3.5" />
                                 Folder ZIP
@@ -407,14 +407,14 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                 )}
 
                 {selected.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-2.5 text-xs text-amber-200">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent-400/30 bg-accent-400/10 px-4 py-2.5 text-xs text-accent-200">
                         <span>
                             <strong>{selected.length}</strong> {selected.length === 1 ? 'item' : 'items'} selected
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
                             <a
                                 href={selectedZipHref()}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-300 transition"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-accent-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-accent-300 transition"
                             >
                                 <Download className="h-3.5 w-3.5" />
                                 Download ZIP
@@ -468,7 +468,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                 checked={entries.length > 0 && selected.length === entries.length}
                                                 onChange={toggleAll}
                                                 aria-label="Select all entries"
-                                                className="h-4 w-4 rounded accent-amber-400"
+                                                className="h-4 w-4 rounded accent-accent-400"
                                             />
                                         </th>
                                         <th className="px-3 py-3 font-medium">Name</th>
@@ -485,7 +485,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                             <tr
                                                 key={entry.path}
                                                 className={`transition ${
-                                                    isChecked ? 'bg-amber-400/5' : 'hover:bg-zinc-800/40'
+                                                    isChecked ? 'bg-accent-400/5' : 'hover:bg-zinc-800/40'
                                                 }`}
                                             >
                                                 <td className="px-4 py-3">
@@ -494,7 +494,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                         checked={isChecked}
                                                         onChange={() => toggleSelect(entry.path)}
                                                         aria-label={`Select ${entry.name}`}
-                                                        className="h-4 w-4 rounded accent-amber-400"
+                                                        className="h-4 w-4 rounded accent-accent-400"
                                                     />
                                                 </td>
                                                 <td className="px-3 py-3">
@@ -504,7 +504,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                             {entry.is_dir ? (
                                                                 <Link
                                                                     href={`/files?path=${encodeURIComponent(entry.path)}`}
-                                                                    className="block truncate font-medium text-zinc-100 hover:text-amber-300 transition"
+                                                                    className="block truncate font-medium text-zinc-100 hover:text-accent-300 transition"
                                                                 >
                                                                     {entry.name}
                                                                 </Link>
@@ -514,7 +514,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                                     onClick={() =>
                                                                         setPreviewEntry({ entry, kind: previewKind })
                                                                     }
-                                                                    className="block truncate text-left font-medium text-zinc-200 hover:text-amber-300 transition cursor-pointer"
+                                                                    className="block truncate text-left font-medium text-zinc-200 hover:text-accent-300 transition cursor-pointer"
                                                                 >
                                                                     {entry.name}
                                                                 </button>
@@ -523,7 +523,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                                     href={`/files/download?path=${encodeURIComponent(
                                                                         entry.path,
                                                                     )}`}
-                                                                    className="block truncate font-medium text-zinc-200 hover:text-amber-300 transition"
+                                                                    className="block truncate font-medium text-zinc-200 hover:text-accent-300 transition"
                                                                 >
                                                                     {entry.name}
                                                                 </a>
@@ -587,7 +587,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                                 )}`}
                                                                 className="inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition"
                                                             >
-                                                                <Archive className="h-3.5 w-3.5 text-amber-400" />
+                                                                <Archive className="h-3.5 w-3.5 text-accent-400" />
                                                                 ZIP
                                                             </a>
                                                         ) : (
@@ -612,7 +612,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                                     )}`}
                                                                     className="inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition"
                                                                 >
-                                                                    <Download className="h-3.5 w-3.5 text-amber-400" />
+                                                                    <Download className="h-3.5 w-3.5 text-accent-400" />
                                                                     Download
                                                                 </a>
                                                             </>
@@ -712,17 +712,17 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                         onClick={() => moveForm.setData('destination', folder)}
                                         className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-xs transition cursor-pointer ${
                                             isChosen
-                                                ? 'bg-amber-400/15 text-amber-200 font-medium'
+                                                ? 'bg-accent-400/15 text-accent-200 font-medium'
                                                 : 'text-zinc-300 hover:bg-zinc-900'
                                         }`}
                                     >
                                         <span className="inline-flex items-center gap-2 truncate">
-                                            <Folder className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                                            <Folder className="h-3.5 w-3.5 text-accent-400 shrink-0" />
                                             <span className="truncate">
                                                 {folder ? `Your Files / ${folder}` : 'Your Files (root)'}
                                             </span>
                                         </span>
-                                        {isChosen && <Check className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
+                                        {isChosen && <Check className="h-3.5 w-3.5 shrink-0 text-accent-300" />}
                                     </button>
                                 );
                             })}
@@ -806,7 +806,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                 </Button>
                                 <a
                                     href={`/files/download?path=${encodeURIComponent(previewEntry.entry.path)}`}
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-300 transition"
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-accent-300 transition"
                                 >
                                     <Download className="h-3.5 w-3.5" />
                                     Download
@@ -897,7 +897,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
 
 function EntryIcon({ entry }: { entry: VaultEntry }) {
     if (entry.is_dir) {
-        return <Folder className="h-5 w-5 text-amber-400 shrink-0" />;
+        return <Folder className="h-5 w-5 text-accent-400 shrink-0" />;
     }
     if (entry.is_archive) {
         return <FileArchive className="h-5 w-5 text-purple-400 shrink-0" />;

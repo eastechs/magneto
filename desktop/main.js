@@ -9,6 +9,7 @@ const DEFAULT_CONFIG = {
     serverUrl: 'http://localhost:8000',
     vmName: 'Magneto',
     autoStartVm: true,
+    theme: 'orange',
     windowBounds: { width: 1280, height: 840 },
 };
 
@@ -491,6 +492,16 @@ ipcMain.on('magneto:open-server-settings', () => {
     openServerSettings();
 });
 
+ipcMain.on('magneto:set-theme', (_event, theme) => {
+    const clean = String(theme || '')
+        .trim()
+        .toLowerCase();
+    if (/^(sky|cyan|teal|emerald|indigo|violet|pink|rose|amber|orange)$/.test(clean)) {
+        config.theme = clean;
+        saveConfigToDisk();
+    }
+});
+
 function assertSplashSender(event) {
     const senderUrl = event.senderFrame?.url || '';
     return senderUrl.startsWith('file://');
@@ -502,6 +513,7 @@ ipcMain.handle('magneto:get-config', (event) => {
         serverUrl: config.serverUrl,
         vmName: config.vmName,
         autoStartVm: config.autoStartVm,
+        theme: config.theme || 'orange',
     };
 });
 
@@ -575,7 +587,7 @@ app.on('activate', () => {
     focusMainWindow();
 });
 
-app.whenReady().then(() => {
+void app.whenReady().then(() => {
     loadConfig();
     if (app.isPackaged) {
         app.setAsDefaultProtocolClient('magnet');

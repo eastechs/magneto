@@ -16,6 +16,7 @@ type User struct {
 	RememberToken   *string    `json:"-"`
 	APITokenHash    *string    `json:"-"`
 	APITokenPrefix  *string    `json:"api_token_prefix"`
+	Theme           string     `json:"theme"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }

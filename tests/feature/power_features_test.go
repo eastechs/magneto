@@ -241,3 +241,25 @@ func TestSettingsProfileAndAPITokenAuthentication(t *testing.T) {
 		t.Fatal("expected API token to be revoked")
 	}
 }
+
+func TestUserThemeSelectorDefaultsToOrangeAndPersistsChanges(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	if user.Theme != "orange" {
+		t.Fatalf("expected default theme orange, got %q", user.Theme)
+	}
+
+	client.ActingAs(&user).
+		Put("/settings/theme", url.Values{"theme": {"violet"}}).
+		AssertRedirect("/settings")
+
+	client.AssertDatabaseHas("users", db.Values{
+		"id":    user.ID,
+		"theme": "violet",
+	})
+
+	client.ActingAs(&user).
+		Put("/settings/theme", url.Values{"theme": {"not-a-color"}}).
+		AssertInvalid("theme")
+}

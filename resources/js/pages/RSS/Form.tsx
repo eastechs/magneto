@@ -47,7 +47,7 @@ export default function Form({ feed }: Props) {
             <Head title={`${isEditing ? 'Edit' : 'Add'} RSS Feed · Magneto`} />
 
             <div className="max-w-3xl space-y-6">
-                <div className="border-b border-amber-400/60 pb-4">
+                <div className="border-b border-accent-400/60 pb-4">
                     <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
                         {isEditing ? 'Edit RSS feed' : 'Add RSS feed'}
                     </h1>
@@ -91,7 +91,7 @@ export default function Form({ feed }: Props) {
                             onChange={(e) => form.setData('url', e.target.value)}
                             placeholder="https://example.com/rss.xml"
                             required
-                            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/80 p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400/70 focus:outline-none focus:ring-2 focus:ring-amber-400/20"
+                            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/80 p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-accent-400/70 focus:outline-none focus:ring-2 focus:ring-accent-400/20"
                         />
                         <FieldError message={form.errors.url} />
                     </div>
@@ -107,7 +107,7 @@ export default function Form({ feed }: Props) {
                             <button
                                 type="button"
                                 onClick={() => setCustomFolderMode((prev) => !prev)}
-                                className="text-xs text-amber-300/90 hover:text-amber-200 cursor-pointer"
+                                className="text-xs text-accent-300/90 hover:text-accent-200 cursor-pointer"
                             >
                                 {customFolderMode ? 'Pick existing folder' : 'Type new path'}
                             </button>
@@ -128,7 +128,7 @@ export default function Form({ feed }: Props) {
                                     className="flex w-full items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/80 px-3.5 py-2.5 text-sm text-zinc-100 hover:border-zinc-700 transition cursor-pointer"
                                 >
                                     <span className="inline-flex items-center gap-2 truncate">
-                                        <Folder className="h-4 w-4 text-amber-400 shrink-0" />
+                                        <Folder className="h-4 w-4 text-accent-400 shrink-0" />
                                         <span className="truncate">
                                             {form.data.target_dir
                                                 ? `Your Files / ${form.data.target_dir}`
@@ -152,12 +152,12 @@ export default function Form({ feed }: Props) {
                                                     }}
                                                     className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition cursor-pointer ${
                                                         isSelected
-                                                            ? 'bg-amber-400/10 text-amber-300'
+                                                            ? 'bg-accent-400/10 text-accent-300'
                                                             : 'text-zinc-300 hover:bg-zinc-900'
                                                     }`}
                                                 >
                                                     <span className="inline-flex items-center gap-2 truncate">
-                                                        <Folder className="h-3.5 w-3.5 text-amber-400/80 shrink-0" />
+                                                        <Folder className="h-3.5 w-3.5 text-accent-400/80 shrink-0" />
                                                         <span className="truncate">
                                                             {folder ? `Your Files / ${folder}` : 'Your Files (root)'}
                                                         </span>
@@ -179,7 +179,7 @@ export default function Form({ feed }: Props) {
                                 type="checkbox"
                                 checked={form.data.only_new}
                                 onChange={(e) => form.setData('only_new', e.target.checked)}
-                                className="mt-0.5 h-4 w-4 rounded accent-amber-400"
+                                className="mt-0.5 h-4 w-4 rounded accent-accent-400"
                             />
                             <span>Don&apos;t process the current feed, only transfer new items.</span>
                         </label>
@@ -189,11 +189,11 @@ export default function Form({ feed }: Props) {
                                 type="checkbox"
                                 checked={form.data.prune_oldest_on_low_space}
                                 onChange={(e) => form.setData('prune_oldest_on_low_space', e.target.checked)}
-                                className="mt-0.5 h-4 w-4 rounded accent-amber-400"
+                                className="mt-0.5 h-4 w-4 rounded accent-accent-400"
                             />
                             <span>
                                 If I run out of space, make room by deleting the oldest files in the download folder{' '}
-                                <strong className="text-amber-300">PERMANENTLY</strong>. BEWARE! This is powerful.
+                                <strong className="text-accent-300">PERMANENTLY</strong>. BEWARE! This is powerful.
                             </span>
                         </label>
                     </div>
@@ -241,7 +241,7 @@ export default function Form({ feed }: Props) {
                                 type="checkbox"
                                 checked={form.data.auto_extract}
                                 onChange={(e) => form.setData('auto_extract', e.target.checked)}
-                                className="h-4 w-4 rounded accent-amber-400"
+                                className="h-4 w-4 rounded accent-accent-400"
                             />
                             <span>Auto-extract downloaded archives</span>
                         </label>
@@ -251,7 +251,7 @@ export default function Form({ feed }: Props) {
                                     type="checkbox"
                                     checked={form.data.delete_archive_after_extract}
                                     onChange={(e) => form.setData('delete_archive_after_extract', e.target.checked)}
-                                    className="h-4 w-4 rounded accent-amber-400"
+                                    className="h-4 w-4 rounded accent-accent-400"
                                 />
                                 <span>Delete original archive after successful extraction</span>
                             </label>
@@ -261,7 +261,7 @@ export default function Form({ feed }: Props) {
                                 type="checkbox"
                                 checked={form.data.use_ytdlp}
                                 onChange={(e) => form.setData('use_ytdlp', e.target.checked)}
-                                className="h-4 w-4 rounded accent-amber-400"
+                                className="h-4 w-4 rounded accent-accent-400"
                             />
                             <span className="inline-flex items-center gap-1.5">
                                 <Video className="h-3.5 w-3.5 text-rose-400" />

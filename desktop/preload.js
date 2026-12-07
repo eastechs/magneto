@@ -8,6 +8,9 @@ const api = {
     setActiveCount(count) {
         ipcRenderer.send('magneto:set-active-count', Number(count) || 0);
     },
+    setTheme(theme) {
+        ipcRenderer.send('magneto:set-theme', String(theme || 'orange'));
+    },
     openServerSettings() {
         ipcRenderer.send('magneto:open-server-settings');
     },

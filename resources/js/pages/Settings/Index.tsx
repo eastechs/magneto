@@ -1,9 +1,21 @@
 import { Form, Head, router, usePage } from '@inertiajs/react';
-import { Bookmark, Check, Copy, KeyRound, Lock, Server, Shield, Trash2, User as UserIcon, Video } from 'lucide-react';
+import {
+    Bookmark,
+    Check,
+    Copy,
+    KeyRound,
+    Lock,
+    Palette,
+    Server,
+    Shield,
+    Trash2,
+    User as UserIcon,
+    Video,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Button, Card, FieldError, TextInput } from '../../components/ui';
 import AppLayout from '../../layouts/AppLayout';
-import type { SharedProps } from '../../types/magneto';
+import { ACCENT_THEMES, type AccentTheme, type SharedProps, applyAccentTheme } from '../../types/magneto';
 
 type ServerSettings = {
     storagePath: string;
@@ -31,6 +43,24 @@ export default function Index({ appUrl, server }: Props) {
 
     const [copiedToken, setCopiedToken] = useState(false);
     const [copiedCurl, setCopiedCurl] = useState(false);
+    const [savingTheme, setSavingTheme] = useState<AccentTheme | null>(null);
+    const activeTheme: AccentTheme = user?.theme ?? 'orange';
+
+    function selectTheme(theme: AccentTheme) {
+        if (theme === activeTheme || savingTheme !== null) {
+            return;
+        }
+        setSavingTheme(theme);
+        applyAccentTheme(theme);
+        router.put(
+            '/settings/theme',
+            { theme },
+            {
+                preserveScroll: true,
+                onFinish: () => setSavingTheme(null),
+            },
+        );
+    }
 
     const tokenForSnippet = newApiToken || '<YOUR_API_TOKEN>';
     const bookmarkletCode = `javascript:(function(){var u=prompt('Magnet link or URL to send to Magneto:',window.location.href);if(!u)return;window.open('${appUrl}/transfers?magnet='+encodeURIComponent(u),'_blank');})();`;
@@ -55,14 +85,52 @@ export default function Index({ appUrl, server }: Props) {
                 <div className="border-b border-zinc-800/80 pb-4">
                     <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">Settings</h1>
                     <p className="mt-1 text-sm text-zinc-400">
-                        Manage your account, password, API access, bookmarklet, and server engine config.
+                        Manage appearance, account, password, API access, bookmarklet, and server engine config.
                     </p>
                 </div>
+
+                {/* Appearance */}
+                <Card className="p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                            <Palette className="h-4 w-4 text-accent-400" />
+                            Appearance
+                        </div>
+                        <span className="text-xs text-zinc-500">Tailwind accent palette</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                        {ACCENT_THEMES.map((theme) => {
+                            const isSelected = activeTheme === theme.id;
+                            return (
+                                <button
+                                    key={theme.id}
+                                    type="button"
+                                    disabled={savingTheme !== null}
+                                    onClick={() => selectTheme(theme.id)}
+                                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition cursor-pointer ${
+                                        isSelected
+                                            ? 'border-accent-400/60 bg-accent-400/10 text-zinc-50 ring-1 ring-accent-400/30'
+                                            : 'border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900'
+                                    }`}
+                                >
+                                    <span className="inline-flex items-center gap-2 min-w-0">
+                                        <span
+                                            className="h-3.5 w-3.5 rounded-full shrink-0 ring-2 ring-zinc-950"
+                                            style={{ backgroundColor: theme.swatch }}
+                                        />
+                                        <span className="truncate">{theme.label}</span>
+                                    </span>
+                                    {isSelected && <Check className="h-3.5 w-3.5 text-accent-300 shrink-0" />}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </Card>
 
                 {/* Profile */}
                 <Card className="p-5 space-y-4">
                     <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                        <UserIcon className="h-4 w-4 text-amber-400" />
+                        <UserIcon className="h-4 w-4 text-accent-400" />
                         Profile
                     </div>
                     <Form action="/settings/profile" method="put" className="space-y-4">
@@ -115,7 +183,7 @@ export default function Index({ appUrl, server }: Props) {
                 {/* Password & Sessions */}
                 <Card className="p-5 space-y-4">
                     <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                        <Lock className="h-4 w-4 text-amber-400" />
+                        <Lock className="h-4 w-4 text-accent-400" />
                         Password &amp; Sessions
                     </div>
                     <Form action="/settings/password" method="put" resetOnSuccess className="space-y-4">
@@ -188,7 +256,7 @@ export default function Index({ appUrl, server }: Props) {
                 <Card className="p-5 space-y-4">
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                            <KeyRound className="h-4 w-4 text-amber-400" />
+                            <KeyRound className="h-4 w-4 text-accent-400" />
                             API Token &amp; Quick Capture
                         </div>
                         <div className="flex items-center gap-2">
@@ -215,8 +283,8 @@ export default function Index({ appUrl, server }: Props) {
                     </div>
 
                     {newApiToken ? (
-                        <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3.5 space-y-2">
-                            <p className="text-xs font-medium text-amber-200">
+                        <div className="rounded-xl border border-accent-400/30 bg-accent-400/10 p-3.5 space-y-2">
+                            <p className="text-xs font-medium text-accent-200">
                                 Copy your new token now — it won&apos;t be displayed again:
                             </p>
                             <div className="flex items-center gap-2">
@@ -272,7 +340,7 @@ export default function Index({ appUrl, server }: Props) {
                         <a
                             href={bookmarkletCode}
                             onClick={(e) => e.preventDefault()}
-                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-400/25"
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-accent-400/40 bg-accent-400/15 px-3 py-1.5 text-xs font-semibold text-accent-300 hover:bg-accent-400/25"
                         >
                             <Bookmark className="h-3.5 w-3.5" />
                             Send to Magneto
@@ -283,7 +351,7 @@ export default function Index({ appUrl, server }: Props) {
                 {/* Server & Engine Status */}
                 <Card className="p-5 space-y-4">
                     <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                        <Server className="h-4 w-4 text-amber-400" />
+                        <Server className="h-4 w-4 text-accent-400" />
                         Server &amp; Engine Configuration
                     </div>
                     <dl className="grid sm:grid-cols-2 gap-3 text-xs">
@@ -291,7 +359,7 @@ export default function Index({ appUrl, server }: Props) {
                         <SettingRow
                             label="Threat scanner"
                             value={server.scannerEngine}
-                            icon={<Shield className="h-3.5 w-3.5 text-amber-400" />}
+                            icon={<Shield className="h-3.5 w-3.5 text-accent-400" />}
                         />
                         <SettingRow label="BitTorrent listen port" value={String(server.torrentPort)} mono />
                         <SettingRow

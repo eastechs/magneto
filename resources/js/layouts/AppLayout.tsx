@@ -15,7 +15,7 @@ import {
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import NewTransferModal from '../components/NewTransferModal';
 import { Button } from '../components/ui';
-import { type SharedProps, formatBytes } from '../types/magneto';
+import { type SharedProps, applyAccentTheme, formatBytes } from '../types/magneto';
 
 export default function AppLayout({
     activeNav,
@@ -51,6 +51,10 @@ export default function AppLayout({
 
     const desktop = typeof window !== 'undefined' ? window.magnetoDesktop : undefined;
     const isMacDesktop = Boolean(desktop?.isDesktop && desktop.platform === 'darwin');
+
+    useEffect(() => {
+        applyAccentTheme(user?.theme);
+    }, [user?.theme]);
 
     useEffect(() => {
         desktop?.setActiveCount(activeCount);
@@ -153,7 +157,7 @@ export default function AppLayout({
                     href="/files"
                     className={`flex items-center gap-2.5 shrink-0 magneto-no-drag ${isMacDesktop ? 'lg:w-40' : 'lg:w-56'}`}
                 >
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400 text-zinc-950 shadow-sm shadow-amber-500/20">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-400 text-zinc-950 shadow-sm shadow-accent-500/20">
                         <Magnet className="h-4.5 w-4.5" />
                     </span>
                     <span className="text-base font-bold tracking-tight text-zinc-50">magneto</span>
@@ -169,7 +173,7 @@ export default function AppLayout({
                             onChange={(e) => setSearchText(e.target.value)}
                             placeholder="Search in Magneto"
                             aria-label="Search files"
-                            className="w-full rounded-lg border border-zinc-800 bg-zinc-900/90 pl-9 pr-9 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/70 focus:outline-none focus:ring-2 focus:ring-amber-400/20"
+                            className="w-full rounded-lg border border-zinc-800 bg-zinc-900/90 pl-9 pr-9 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-accent-400/70 focus:outline-none focus:ring-2 focus:ring-accent-400/20"
                         />
                         <kbd className="pointer-events-none hidden sm:inline-flex absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
                             /
@@ -190,14 +194,14 @@ export default function AppLayout({
                 </Button>
             </header>
 
-            <div className="flex-1 flex flex-col lg:flex-row min-h-0">
-                <aside className="w-full lg:w-60 lg:shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-800/80 bg-zinc-950/90 flex flex-col justify-between">
+            <div className="flex-1 flex flex-col lg:flex-row lg:items-start min-h-0">
+                <aside className="w-full lg:w-60 lg:shrink-0 lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)] lg:overflow-y-auto border-b lg:border-b-0 lg:border-r border-zinc-800/80 bg-zinc-950/90 flex flex-col justify-between">
                     <nav className="p-3.5 flex lg:flex-col gap-1">
                         <Link
                             href="/files"
                             className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
                                 activeNav === 'files'
-                                    ? 'bg-zinc-800/90 text-amber-300'
+                                    ? 'bg-zinc-800/90 text-accent-300'
                                     : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
                             }`}
                         >
@@ -208,7 +212,7 @@ export default function AppLayout({
                             href="/transfers"
                             className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
                                 activeNav === 'transfers'
-                                    ? 'bg-zinc-800/90 text-amber-300'
+                                    ? 'bg-zinc-800/90 text-accent-300'
                                     : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
                             }`}
                         >
@@ -217,7 +221,7 @@ export default function AppLayout({
                                 Transfers
                             </span>
                             {activeCount > 0 && (
-                                <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                                <span className="rounded-full bg-accent-400/20 px-2 py-0.5 text-[11px] font-semibold text-accent-300">
                                     {activeCount}
                                 </span>
                             )}
@@ -226,7 +230,7 @@ export default function AppLayout({
                             href="/rss"
                             className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
                                 activeNav === 'rss'
-                                    ? 'bg-zinc-800/90 text-amber-300'
+                                    ? 'bg-zinc-800/90 text-accent-300'
                                     : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
                             }`}
                         >
@@ -237,7 +241,7 @@ export default function AppLayout({
                             href="/settings"
                             className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
                                 activeNav === 'settings'
-                                    ? 'bg-zinc-800/90 text-amber-300'
+                                    ? 'bg-zinc-800/90 text-accent-300'
                                     : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
                             }`}
                         >
@@ -251,14 +255,14 @@ export default function AppLayout({
                             <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-3">
                                 <div className="flex items-center justify-between text-xs text-zinc-400">
                                     <span className="inline-flex items-center gap-1.5 font-medium text-zinc-300">
-                                        <HardDrive className="h-3.5 w-3.5 text-amber-400" />
+                                        <HardDrive className="h-3.5 w-3.5 text-accent-400" />
                                         Vault
                                     </span>
                                     <span>{formatBytes(storage.used_bytes)}</span>
                                 </div>
                                 <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                                     <div
-                                        className="h-full rounded-full bg-amber-400 transition-all"
+                                        className="h-full rounded-full bg-accent-400 transition-all"
                                         style={{ width: `${usedPercent}%` }}
                                     />
                                 </div>
@@ -308,13 +312,13 @@ export default function AppLayout({
                         {visibleToast && (
                             <div
                                 role="status"
-                                className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-200"
+                                className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-accent-400/30 bg-accent-400/10 px-4 py-3 text-sm text-accent-200"
                             >
                                 <span>{visibleToast}</span>
                                 <button
                                     type="button"
                                     onClick={() => setDismissedToast(visibleToast)}
-                                    className="rounded-md p-1 text-amber-300/80 hover:bg-amber-400/10 hover:text-amber-200 cursor-pointer"
+                                    className="rounded-md p-1 text-accent-300/80 hover:bg-accent-400/10 hover:text-accent-200 cursor-pointer"
                                     aria-label="Dismiss message"
                                 >
                                     <X className="h-4 w-4" />

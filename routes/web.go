@@ -25,6 +25,7 @@ import (
 	"app/handlers/rssfeedtoggles"
 	"app/handlers/sessions"
 	"app/handlers/settings"
+	"app/handlers/themes"
 	"app/handlers/torrentinspections"
 	"app/handlers/transfercleanups"
 	"app/handlers/transferretries"
@@ -91,6 +92,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Get("/settings", settings.Show).Name("settings.show")
 		route.Put("/settings/profile", settings.Update).Name("settings.profile")
+		route.Put("/settings/theme", themes.Update).Name("settings.theme")
 		route.Put("/settings/password", passwords.Update).Name("settings.password")
 		route.Post("/settings/logout-others", passwords.LogoutOthers).Name("settings.logout-others")
 		route.Post("/settings/api-token", apitokens.Store).Name("settings.api-token.store")

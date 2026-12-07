@@ -262,7 +262,7 @@ export default function NewTransferModal({
                         <button
                             type="button"
                             onClick={() => setCustomFolderMode((prev) => !prev)}
-                            className="text-[11px] text-amber-300/90 hover:text-amber-200 cursor-pointer"
+                            className="text-[11px] text-accent-300/90 hover:text-accent-200 cursor-pointer"
                         >
                             {customFolderMode ? 'Pick existing folder' : 'Type new path'}
                         </button>
@@ -274,7 +274,7 @@ export default function NewTransferModal({
                             value={form.data.target_dir}
                             onChange={(e) => form.setData('target_dir', e.target.value)}
                             placeholder="e.g. Movies or Archives/2026 (blank for root)"
-                            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400/70 focus:outline-none"
+                            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-accent-400/70 focus:outline-none"
                         />
                     ) : (
                         <div className="relative">
@@ -284,7 +284,7 @@ export default function NewTransferModal({
                                 className="flex w-full items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-sm text-zinc-100 hover:border-zinc-700 transition cursor-pointer"
                             >
                                 <span className="inline-flex items-center gap-2 truncate">
-                                    <Folder className="h-4 w-4 text-amber-400 shrink-0" />
+                                    <Folder className="h-4 w-4 text-accent-400 shrink-0" />
                                     <span className="truncate">
                                         {form.data.target_dir ? `Your Files / ${form.data.target_dir}` : 'Your Files'}
                                     </span>
@@ -306,12 +306,12 @@ export default function NewTransferModal({
                                                 }}
                                                 className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition cursor-pointer ${
                                                     isSelected
-                                                        ? 'bg-amber-400/10 text-amber-300'
+                                                        ? 'bg-accent-400/10 text-accent-300'
                                                         : 'text-zinc-300 hover:bg-zinc-900'
                                                 }`}
                                             >
                                                 <span className="inline-flex items-center gap-2 truncate">
-                                                    <Folder className="h-3.5 w-3.5 text-amber-400/80 shrink-0" />
+                                                    <Folder className="h-3.5 w-3.5 text-accent-400/80 shrink-0" />
                                                     <span className="truncate">
                                                         {folder ? `Your Files / ${folder}` : 'Your Files (root)'}
                                                     </span>
@@ -339,7 +339,7 @@ export default function NewTransferModal({
                                     </span>
                                 )}
                                 {linkCount > 1 && (
-                                    <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                                    <span className="rounded-full bg-accent-400/15 px-2 py-0.5 text-[11px] font-medium text-accent-300">
                                         {linkCount} links
                                     </span>
                                 )}
@@ -353,7 +353,7 @@ export default function NewTransferModal({
                             placeholder={
                                 'magnet:?xt=urn:btih:...\nhttps://www.youtube.com/watch?v=...\nhttps://example.com/archive.zip'
                             }
-                            className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400/70 focus:outline-none focus:ring-2 focus:ring-amber-400/20 resize-y"
+                            className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 p-3.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-accent-400/70 focus:outline-none focus:ring-2 focus:ring-accent-400/20 resize-y"
                         />
                         <FieldError message={form.errors.source} />
                     </div>
@@ -368,7 +368,7 @@ export default function NewTransferModal({
                             onDrop={handleDrop}
                             className={`flex flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed px-4 py-8 text-center transition ${
                                 isDragging
-                                    ? 'border-amber-400 bg-amber-400/10 text-amber-200'
+                                    ? 'border-accent-400 bg-accent-400/10 text-accent-200'
                                     : 'border-zinc-700/80 bg-zinc-950/60 text-zinc-400'
                             }`}
                         >
@@ -430,7 +430,7 @@ export default function NewTransferModal({
 
                         {inspecting && (
                             <div className="flex items-center gap-2 text-xs text-zinc-400">
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-400" />
                                 Reading torrent file list...
                             </div>
                         )}
@@ -455,7 +455,7 @@ export default function NewTransferModal({
                                         <button
                                             type="button"
                                             onClick={skipSampleFiles}
-                                            className="text-amber-300 hover:text-amber-200 cursor-pointer"
+                                            className="text-accent-300 hover:text-accent-200 cursor-pointer"
                                         >
                                             Skip samples &amp; .nfo
                                         </button>
@@ -474,7 +474,7 @@ export default function NewTransferModal({
                                                         type="checkbox"
                                                         checked={checked}
                                                         onChange={() => toggleTorrentFile(f.path)}
-                                                        className="h-3.5 w-3.5 rounded accent-amber-400 shrink-0"
+                                                        className="h-3.5 w-3.5 rounded accent-accent-400 shrink-0"
                                                     />
                                                     <span className="truncate text-zinc-300">{f.path}</span>
                                                 </span>
@@ -505,7 +505,7 @@ export default function NewTransferModal({
                                     checked={form.data.use_ytdlp || detectedMediaLink}
                                     disabled={detectedMediaLink}
                                     onChange={(e) => form.setData('use_ytdlp', e.target.checked)}
-                                    className="h-4 w-4 rounded accent-amber-400"
+                                    className="h-4 w-4 rounded accent-accent-400"
                                 />
                                 <span>
                                     Download via <code className="font-mono text-zinc-200">yt-dlp</code>{' '}
@@ -533,7 +533,7 @@ export default function NewTransferModal({
                                             onClick={() => form.setData('media_format', preset.id)}
                                             className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
                                                 form.data.media_format === preset.id
-                                                    ? 'border-amber-400/60 bg-amber-400/15 text-amber-300'
+                                                    ? 'border-accent-400/60 bg-accent-400/15 text-accent-300'
                                                     : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200'
                                             }`}
                                         >
@@ -550,7 +550,7 @@ export default function NewTransferModal({
                             type="checkbox"
                             checked={form.data.auto_extract}
                             onChange={(e) => form.setData('auto_extract', e.target.checked)}
-                            className="h-4 w-4 rounded accent-amber-400"
+                            className="h-4 w-4 rounded accent-accent-400"
                         />
                         <span>Auto-extract archives (.zip, .tar.*, .rar, .7z) after clean scan</span>
                     </label>
@@ -560,7 +560,7 @@ export default function NewTransferModal({
                                 type="checkbox"
                                 checked={form.data.delete_archive_after_extract}
                                 onChange={(e) => form.setData('delete_archive_after_extract', e.target.checked)}
-                                className="h-4 w-4 rounded accent-amber-400"
+                                className="h-4 w-4 rounded accent-accent-400"
                             />
                             <span>Delete original archive after successful extraction</span>
                         </label>
@@ -577,7 +577,7 @@ export default function NewTransferModal({
                                 onClick={registerMagnetHandler}
                                 className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
                             >
-                                <Magnet className="h-3 w-3 text-amber-400" />
+                                <Magnet className="h-3 w-3 text-accent-400" />
                                 Make Magneto default for magnet: links
                             </button>
                         )}

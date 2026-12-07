@@ -10,7 +10,7 @@ export default function Login() {
             <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
                 <div className="w-full max-w-sm">
                     <div className="mb-6 flex flex-col items-center text-center">
-                        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400 text-zinc-950 shadow-lg shadow-amber-500/20">
+                        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-400 text-zinc-950 shadow-lg shadow-accent-500/20">
                             <Magnet className="h-6 w-6" />
                         </span>
                         <h1 className="mt-4 text-2xl font-semibold tracking-tight text-zinc-50">Sign in to Magneto</h1>
@@ -63,7 +63,7 @@ export default function Login() {
                                             type="checkbox"
                                             name="remember"
                                             defaultChecked
-                                            className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 accent-amber-400"
+                                            className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 accent-accent-400"
                                         />
                                         Keep me signed in on this device
                                     </label>

@@ -40,7 +40,7 @@ export default function Index({ feeds }: Props) {
             <Head title="RSS Automation · Magneto" />
 
             <div className="space-y-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-amber-400/50 pb-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-accent-400/50 pb-4">
                     <div>
                         <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">RSS Automation</h1>
                         <p className="mt-1 text-sm text-zinc-400">
@@ -50,7 +50,7 @@ export default function Index({ feeds }: Props) {
                     </div>
                     <Link
                         href="/rss/create"
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-semibold uppercase tracking-wide text-zinc-950 hover:bg-amber-300 transition shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent-400 px-3.5 py-2 text-xs font-semibold uppercase tracking-wide text-zinc-950 hover:bg-accent-300 transition shrink-0"
                     >
                         <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                         Add RSS Feed
@@ -70,7 +70,7 @@ export default function Index({ feeds }: Props) {
                         <div className="mt-5">
                             <Link
                                 href="/rss/create"
-                                className="inline-flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 text-sm font-medium text-zinc-950 hover:bg-amber-300 transition"
+                                className="inline-flex items-center gap-2 rounded-lg bg-accent-400 px-4 py-2 text-sm font-medium text-zinc-950 hover:bg-accent-300 transition"
                             >
                                 <Plus className="h-4 w-4" />
                                 Add RSS Feed
@@ -101,7 +101,7 @@ export default function Index({ feeds }: Props) {
                                                 </span>
                                             )}
                                             {feed.prune_oldest_on_low_space && (
-                                                <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                                                <span className="rounded-full border border-accent-500/30 bg-accent-500/10 px-2 py-0.5 text-[11px] font-medium text-accent-300">
                                                     Auto-prune oldest
                                                 </span>
                                             )}
@@ -111,7 +111,7 @@ export default function Index({ feeds }: Props) {
 
                                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
                                             <span className="inline-flex items-center gap-1">
-                                                <Folder className="h-3.5 w-3.5 text-amber-400" />
+                                                <Folder className="h-3.5 w-3.5 text-accent-400" />
                                                 {feed.target_dir ? `Your Files / ${feed.target_dir}` : 'Your Files'}
                                             </span>
                                             <span>{feed.items_matched} queued</span>

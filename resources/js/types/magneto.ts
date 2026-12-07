@@ -1,8 +1,50 @@
+export type AccentTheme =
+    | 'sky'
+    | 'cyan'
+    | 'teal'
+    | 'emerald'
+    | 'indigo'
+    | 'violet'
+    | 'pink'
+    | 'rose'
+    | 'amber'
+    | 'orange';
+
+export const ACCENT_THEMES: { id: AccentTheme; label: string; swatch: string }[] = [
+    { id: 'orange', label: 'Orange', swatch: '#fb923c' },
+    { id: 'amber', label: 'Amber', swatch: '#fbbf24' },
+    { id: 'sky', label: 'Sky', swatch: '#38bdf8' },
+    { id: 'cyan', label: 'Cyan', swatch: '#22d3ee' },
+    { id: 'teal', label: 'Teal', swatch: '#2dd4bf' },
+    { id: 'emerald', label: 'Emerald', swatch: '#34d399' },
+    { id: 'indigo', label: 'Indigo', swatch: '#818cf8' },
+    { id: 'violet', label: 'Violet', swatch: '#a78bfa' },
+    { id: 'pink', label: 'Pink', swatch: '#f472b6' },
+    { id: 'rose', label: 'Rose', swatch: '#fb7185' },
+];
+
+export function applyAccentTheme(theme?: string | null): AccentTheme {
+    const valid = ACCENT_THEMES.find((t) => t.id === theme)?.id ?? 'orange';
+    if (typeof document !== 'undefined') {
+        document.documentElement.dataset.theme = valid;
+    }
+    try {
+        localStorage.setItem('magneto.theme', valid);
+    } catch {
+        // Ignore storage restrictions
+    }
+    if (typeof window !== 'undefined') {
+        window.magnetoDesktop?.setTheme?.(valid);
+    }
+    return valid;
+}
+
 export type User = {
     id: number;
     name: string;
     email: string;
     api_token_prefix: string | null;
+    theme?: AccentTheme;
 };
 
 export type TransferStatus =
@@ -205,6 +247,7 @@ export type MagnetoDesktopBridge = {
     isDesktop: boolean;
     platform: string;
     setActiveCount: (count: number) => void;
+    setTheme?: (theme: AccentTheme) => void;
     openServerSettings: () => void;
     onOpenNewTransfer: (cb: () => void) => () => void;
     onOpenMagnet: (cb: (magnetUrl: string) => void) => () => void;

@@ -103,7 +103,10 @@ function magnetPixel(nx, ny, aa, templateOnly) {
             d = Math.abs(ax) - halfW;
             // Smooth join near top cap
             if (dyTop > -0.04) {
-                d = Math.max(d, sdRoundedBox(Math.abs(rx) - midR, ry - (legTop + arcY) / 2, halfW, (arcY - legTop) / 2, 0.03));
+                d = Math.max(
+                    d,
+                    sdRoundedBox(Math.abs(rx) - midR, ry - (legTop + arcY) / 2, halfW, (arcY - legTop) / 2, 0.03),
+                );
             }
         }
     }
@@ -117,13 +120,13 @@ function magnetPixel(nx, ny, aa, templateOnly) {
         return [0, 0, 0, alpha];
     }
 
-    // Crisp metallic pole tips at the top of the two arms with subtle dividing shadow...
+    // Crisp metallic pole tips at the top of the two arms with orange-400 -> orange-600 gradient...
     const tipLine = legTop + 0.14;
     const tipBlend = smoothstep(tipLine - aa, tipLine + aa, ry);
     const grad = clamp((ny + 0.6) / 1.2, 0, 1);
-    const bodyR = 251 - grad * 6;
-    const bodyG = 191 - grad * 33;
-    const bodyB = 36 - grad * 25;
+    const bodyR = 251 - grad * 17;
+    const bodyG = 146 - grad * 58;
+    const bodyB = 60 - grad * 48;
 
     const tipR = 244;
     const tipG = 244;
@@ -152,17 +155,17 @@ function renderAppIcon(size) {
                 continue;
             }
 
-            // Rich dark zinc-950 -> zinc-900 background with subtle amber border rim
+            // Rich dark zinc-950 -> zinc-900 background with subtle orange border rim
             const bgGrad = clamp((ny + 1) / 2, 0, 1);
             let r = 24 - bgGrad * 15;
             let g = 24 - bgGrad * 15;
             let b = 27 - bgGrad * 16;
 
-            // Subtle inner amber highlight border
+            // Subtle inner orange-400 highlight border
             const borderFactor = smoothstep(-0.04, -0.025, boxD) * (1 - smoothstep(-0.008, 0.004, boxD));
             r = r * (1 - borderFactor * 0.45) + 251 * (borderFactor * 0.45);
-            g = g * (1 - borderFactor * 0.45) + 191 * (borderFactor * 0.45);
-            b = b * (1 - borderFactor * 0.45) + 36 * (borderFactor * 0.45);
+            g = g * (1 - borderFactor * 0.45) + 146 * (borderFactor * 0.45);
+            b = b * (1 - borderFactor * 0.45) + 60 * (borderFactor * 0.45);
 
             // Overlay magnet glyph
             const fg = magnetPixel(nx * 1.15, ny * 1.15, aa * 1.35, false);
