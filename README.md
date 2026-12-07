@@ -1,66 +1,230 @@
 # Magneto
 
-A self-hosted put.io-style download manager built with **Laravel for Go**, **Inertia v3**, **React**, and **Tailwind CSS**.
+A self-hosted, put.io-style download manager built with **Laravel for Go**, **Inertia v3**, **React 19**, and **Tailwind CSS v4** — with an optional **macOS Electron desktop app** and built-in **MCP server** for AI agents.
+
+Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) onto an isolated local VM or cloud server, scan them for threats, extract archives automatically, and manage everything from a clean dark UI, REST API, or AI assistant.
+
+---
 
 ## Features
 
-- **Embedded Download Engine (`downloader/`):** Downloads `magnet:` links, `.torrent` files (via `github.com/anacrolix/torrent` with DHT & PEX, seeding disabled by default), direct HTTP/HTTPS file URLs, direct uploads, and video/audio pages via **`yt-dlp`** (YouTube, Vimeo, Twitch, TikTok, SoundCloud, etc. — auto-detected or toggled manually with `Best MP4`, `1080p`, `720p`, and `Audio MP3` presets).
-- **RSS Automation (`rss/` & `commands/poll_rss.go`):** Subscribe to RSS 2.0 or Atom feeds (torrents, magnets, files, or YouTube channels) with put.io-style case-insensitive Include/Exclude filters (`,` for OR, `&` for AND), *"only transfer new items"*, optional oldest-file pruning on low disk space, manual *"Check now"*, and automatic 10-minute polling (`rss:poll` via `schedule:run`).
-- **Pure-Go Archive Extraction (`vault/`):** Automatically extracts `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.7z`, and `.rar` archives into directories (with per-transfer toggle and manual extract in the file browser) using `github.com/mholt/archives`, protected against zip-slip path traversal.
-- **Pluggable Threat Scanner (`scanner/`):** Ships with `noop` (default) and a built-in **ClamAV** (`clamd` `INSTREAM` socket/TCP) driver (`MAGNETO_SCANNER_DRIVER=clamav`). Infected transfers are automatically quarantined and skipped by auto-extract.
-- **File Browser & On-the-Fly Streaming ZIPs:** Browse downloaded/extracted directories, download individual files (with HTTP Range/resume support), or stream any folder or multi-file selection as a `.zip` without creating temp archives on disk.
-- **Single-User Auth:** First visit creates the owner account and automatically locks registration thereafter.
+- **Embedded Download Engine (`downloader/`):**
+  - `magnet:` links and `.torrent` files (with pre-download file selection & one-click sample/NFO skip) via `anacrolix/torrent` (DHT & PEX enabled, seeding disabled by default).
+  - Resumable, rate-limited direct HTTP/HTTPS downloads and drag-and-drop file uploads.
+  - **`yt-dlp` media integration:** Auto-detects video/audio pages (YouTube, Vimeo, Twitch, TikTok, Instagram, SoundCloud, Bandcamp, Rumble, etc.) or force `yt-dlp` on any supported site with `Best MP4`, `1080p`, `720p`, and `Audio (MP3)` presets.
+- **RSS Automation (`rss/`, `commands/poll_rss.go`):**
+  - Subscribe to RSS 2.0 and Atom feeds (torrents, magnets, direct files, or YouTube channels) polled automatically every 10 minutes.
+  - Case-insensitive Include/Exclude keyword rules (`,` for OR, `&` for AND), *"only transfer new items"*, optional oldest-file pruning when disk space runs low, pause/resume, and manual **Check now**.
+- **Pure-Go Archive Extraction (`vault/`):**
+  - Auto-extracts `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.7z`, and `.rar` archives using `mholt/archives` with zip-slip, symlink-escape, and size/file-count guardrails.
+- **Pluggable Threat Scanning (`scanner/`):**
+  - Supports `noop` (default), **ClamAV** (`clamd` `INSTREAM` over Unix socket or TCP), **VirusTotal** (SHA-256 hash lookup), and **`hybrid`** (ClamAV + VirusTotal).
+  - Infected payloads are quarantined automatically and never auto-extracted.
+- **File Browser, 14-Day Trash & Sharing:**
+  - Browse, search (`/` shortcut), sort, rename, move, preview (video, audio, images, PDF, text), download individual files with HTTP Range support, or stream folders and multi-file selections as on-the-fly `.zip` archives.
+  - Optional **Trash** (`/trash`, enabled by default) retains deleted files for 14 days with one-click Restore and hourly auto-purge (`trash:purge`).
+  - Temporary expiring signed download links (`1–168` hours).
+  - Configurable sidebar disk usage display (`Simple` vs `Detailed` Files/Trash/Free breakdown; `free` vs `used`).
+- **Notifications, Webhooks & Appearance:**
+  - Native OS notifications when transfers finish, fail, or are quarantined.
+  - Completion webhooks (`POST` JSON + optional HMAC-SHA256 `X-Magneto-Signature` header) with built-in Discord and Slack `content`/`text` compatibility and a **Send test** button.
+  - 10 selectable Tailwind accent palettes (default `orange`) persisted per user.
+- **Single-User Auth, REST API & MCP Server:**
+  - First visit creates the owner account and locks registration automatically.
+  - Personal `mg_...` bearer tokens for `/api/*`, browser bookmarklet, Raycast/Shortcuts, and the built-in 23-tool MCP server in `Magneto.app`.
+
+---
 
 ## Local Development
 
+### Prerequisites
+
+- **Go 1.25+**
+- **Node.js 22+** and `npm`
+- *(Optional)* `yt-dlp` and `ffmpeg` on `PATH` for video/audio downloads
+
+### Run Locally
+
 ```bash
+cp .env.example .env
 go run . migrate
+npm install
 npm run dev
 ```
 
-`npm run dev` runs three processes together:
-- Go web server (via `air` hot reload)
-- Go queue worker (`queue:work`, processes downloads, scans, and archive extraction)
+`npm run dev` starts three processes together:
+- Go web server (via `air` hot reload, default `http://localhost:8000`)
+- Go queue worker (`queue:work` for downloads, scanning, extraction, and webhooks)
 - Vite+ dev server
 
-## Deploying to VMPal (Ubuntu ARM64 VM) or DigitalOcean Droplet
+Open `http://localhost:8000` to create your owner account (registration closes automatically afterward).
 
-Everything needed for an isolated Linux VM deployment lives in `deploy/`:
-- `deploy/deploy-vm.sh` — Cross-compiles the static Linux binary + frontend bundle on your Mac and deploys over SSH.
-- `deploy/setup-vm.sh` — Idempotent VM bootstrap (creates the `magneto` user, `/opt/magneto`, `/var/lib/magneto/vault`, `.env`, generates `APP_KEY`, runs migrations, and installs/restarts hardened systemd services).
-- `deploy/magneto-web.service`, `deploy/magneto-worker.service`, & `deploy/magneto-scheduler.{service,timer}` — Hardened systemd units (`ProtectSystem=strict`, `ProtectHome=true`, `NoNewPrivileges=true`, writable only in `/var/lib/magneto`) plus a 1-minute scheduler timer for RSS polling.
-
-### One-command deploy
+To run scheduled tasks (RSS polling & hourly trash purge) locally:
 
 ```bash
-# VMPal Ubuntu ARM64 VM (default ARCH=arm64)
-./deploy/deploy-vm.sh ubuntu@<vm-ip>
+go run . schedule:run
+```
 
-# Custom SSH port (e.g. VMPal port forwarding)
+---
+
+## Configuration
+
+Configure Magneto via `.env` (see [`.env.example`](.env.example) and [`deploy/env.vm.example`](deploy/env.vm.example)):
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `APP_URL` | `http://localhost:8000` | Public base URL (must match the host you access Magneto on in production) |
+| `DATABASE_URL` | `sqlite:storage/magneto.sqlite` | SQLite path or PostgreSQL DSN (`postgres://...`) |
+| `MAGNETO_STORAGE_PATH` | `storage/magneto` | Directory where downloaded/extracted vault files are stored |
+| `MAGNETO_TORRENT_PORT` | `42069` | BitTorrent listen port |
+| `MAGNETO_ALLOW_SEEDING` | `false` | Keep seeding torrents after completion (`false` stops immediately) |
+| `MAGNETO_DOWNLOAD_LIMIT_KBPS` | `0` | Global download rate limit in KB/s (`0` = unlimited) |
+| `MAGNETO_MIN_FREE_MB` | `512` | Minimum free disk space guardrail before downloading/extracting |
+| `MAGNETO_AUTO_EXTRACT_DEFAULT` | `true` | Default value of auto-extract for new transfers |
+| `MAGNETO_YTDLP_BIN` | `yt-dlp` | Path or binary name for `yt-dlp` |
+| `MAGNETO_SCANNER_DRIVER` | `noop` | Threat scanner: `noop`, `clamav`, `virustotal`, or `hybrid` |
+| `MAGNETO_CLAMAV_ADDRESS` | `unix:///run/clamav/clamd.ctl` | ClamAV `clamd` Unix socket (`unix://...`) or TCP (`host:port`) |
+| `MAGNETO_VIRUSTOTAL_API_KEY` | *(empty)* | VirusTotal API key (used by `virustotal` and `hybrid` drivers) |
+
+---
+
+## Deploying to a Cloud VM (Ubuntu / Debian)
+
+Everything needed to deploy Magneto to a cloud VM (DigitalOcean Droplet, Hetzner, Linode, AWS EC2, etc.) lives in `deploy/`:
+
+- `deploy/deploy-vm.sh` — Builds frontend assets, cross-compiles a static Linux binary (`CGO_ENABLED=0`), and deploys over SSH.
+- `deploy/setup-vm.sh` — Idempotent server bootstrap: creates the unprivileged `magneto` user, `/opt/magneto`, `/var/lib/magneto/vault`, `.env`, generates `APP_KEY`, runs `migrate --force`, and installs hardened systemd units.
+- `deploy/magneto-web.service` & `deploy/magneto-worker.service` — Hardened systemd units (`ProtectSystem=strict`, `ProtectHome=true`, `NoNewPrivileges=true`, writable only in `/var/lib/magneto`).
+- `deploy/magneto-scheduler.service` & `deploy/magneto-scheduler.timer` — Runs `schedule:run` every minute for 10-minute RSS polling and hourly 14-day Trash expiration.
+
+### 1. One-Command Deploy
+
+```bash
+# x86_64 cloud VM (e.g. DigitalOcean Droplet, standard VPS)
+ARCH=amd64 ./deploy/deploy-vm.sh root@<server-ip>
+
+# ARM64 cloud VM (e.g. Hetzner CAX, AWS Graviton, Ubuntu ARM64 VM)
+ARCH=arm64 ./deploy/deploy-vm.sh ubuntu@<server-ip>
+
+# Custom SSH port
 SSH_PORT=2222 ./deploy/deploy-vm.sh ubuntu@127.0.0.1
-
-# DigitalOcean Droplet (x86_64)
-ARCH=amd64 ./deploy/deploy-vm.sh root@<droplet-ip>
 ```
 
-### Installing `yt-dlp` & `ffmpeg` inside the VM (optional, for video/audio downloads)
+### 2. HTTPS Reverse Proxy (Recommended for Cloud VMs)
+
+Magneto listens on `0.0.0.0:8000` by default and trusts standard reverse-proxy headers (`X-Forwarded-Proto`, `X-Forwarded-Host`). Put **Caddy**, **Nginx**, or **Tailscale Serve** in front of it for automatic TLS, then update `APP_URL` in `/opt/magneto/.env`:
+
+```caddyfile
+magneto.example.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
 
 ```bash
+sudo sed -i 's|^APP_URL=.*|APP_URL=https://magneto.example.com|' /opt/magneto/.env
+sudo systemctl restart magneto-web magneto-worker
+```
+
+### 3. Optional: Install `yt-dlp`, `ffmpeg`, and ClamAV
+
+```bash
+# Video/audio downloads (yt-dlp + ffmpeg)
 sudo apt update && sudo apt install -y ffmpeg yt-dlp
-```
 
-Magneto automatically detects `yt-dlp` on `PATH` (or set `MAGNETO_YTDLP_BIN=/path/to/yt-dlp` in `.env`) and shows its availability and version on `/settings`.
-
-### Enabling ClamAV inside the VM (optional, recommended with 4 GB RAM)
-
-```bash
-sudo apt update && sudo apt install -y clamav-daemon
+# Malware scanning (ClamAV daemon — 4 GB RAM recommended)
+sudo apt install -y clamav-daemon
 sudo systemctl enable --now clamav-daemon
 sudo sed -i 's/^MAGNETO_SCANNER_DRIVER=.*/MAGNETO_SCANNER_DRIVER=clamav/' /opt/magneto/.env
 sudo systemctl restart magneto-web magneto-worker
 ```
 
-## Verification Commands
+Check `/settings` to confirm `yt-dlp` version and scanner status.
+
+---
+
+## Deploying to a Local Isolated VM (VMPal Agent OS on macOS)
+
+If you prefer running Magneto locally inside an isolated Linux VM with zero access to your Mac's filesystem or LAN (reachable strictly over a forwarded localhost port), `deploy/start-agentos.sh` supervises `clamd`, `freshclam`, `magneto serve`, `magneto queue:work`, and the `schedule:run` loop without requiring `systemd`:
+
+1. Create an **Agent OS (`ubuntu:26.04`)** VM in VMPal with `internet: true`, 4 GB RAM (if using ClamAV), and forward host port `8000` → guest port `8000`.
+2. Install `ffmpeg`, `yt-dlp`, `clamav`, `clamav-daemon`, and `ca-certificates` inside the VM, then unpack the Linux ARM64 binary + `public/` + `deploy/` into `/opt/magneto`.
+3. Copy `deploy/start-agentos.sh` to `/opt/magneto/start-agentos.sh`, configure `/opt/magneto/.env` (`APP_URL=http://localhost:8000`), and set the VM's VMPal `startCommand` to `/opt/magneto/start-agentos.sh`.
+
+---
+
+## macOS Desktop App (`desktop/`)
+
+Magneto includes a self-contained Electron wrapper for macOS (`desktop/`) that works with either a local VMPal VM or a remote cloud server:
+
+- **Native macOS UX:** Frameless dark `hiddenInset` titlebar, custom Magneto app icon, menu bar tray icon, live Dock transfer badge, native macOS completion notifications, and Dock download progress bar.
+- **Native `magnet:` & `.torrent` Handling:** Clicking a `magnet:` link or opening a `.torrent` file launches Magneto straight into **+ New Transfer** with the link or inspected torrent file list preloaded.
+- **Server Switcher & VMPal Auto-Start:** Defaults to `http://localhost:8000` (with optional background VMPal VM auto-start if offline), or point it at any cloud URL via **Magneto → Change Server URL… (`⌘,`)**.
+
+```bash
+# Install desktop dependencies & run in development
+npm --prefix desktop install
+npm --prefix desktop start
+
+# Build Magneto.app (desktop/dist/mac-arm64/Magneto.app)
+npm --prefix desktop run pack
+
+# Build distributable .dmg
+npm --prefix desktop run dist
+```
+
+---
+
+## AI Agents & Built-in MCP Server
+
+`Magneto.app` embeds a **23-tool Model Context Protocol (MCP) server** (powered by `@modelcontextprotocol/sdk`) over **both** transports:
+
+1. **Streamable HTTP** (`http://127.0.0.1:42070/mcp`) — loopback-only (`127.0.0.1`), toggleable from the menu bar tray or **Magneto → AI Agents (MCP Server)…** while `Magneto.app` is running.
+2. **Stdio** (`Magneto.app/Contents/MacOS/Magneto --mcp`) — runs headlessly on demand from any MCP client (even while the GUI app is open) and automatically wakes your local VMPal VM if configured.
+
+### Quick Setup
+
+1. Inside `Magneto.app`, open **Settings → API Token → Generate API token**.
+2. Click **Use for Desktop MCP** (stores the token with `0600` permissions and starts the HTTP MCP server).
+3. Open **Magneto → AI Agents (MCP Server)…** to copy either JSON config snippet for your AI client:
+
+```json
+{
+  "mcpServers": {
+    "magneto": {
+      "url": "http://127.0.0.1:42070/mcp"
+    }
+  }
+}
+```
+
+### Exposed MCP Tools (23)
+
+- **Status:** `magneto_status`
+- **Transfers:** `magneto_list_transfers`, `magneto_add_transfer`, `magneto_delete_transfer`, `magneto_retry_transfer`, `magneto_rescan_transfer`, `magneto_clear_finished_transfers`
+- **Files & Vault:** `magneto_list_files`, `magneto_search_files`, `magneto_create_folder`, `magneto_rename_file`, `magneto_move_files`, `magneto_extract_archive`, `magneto_share_file`, `magneto_delete_files`
+- **RSS Automation:** `magneto_list_rss`, `magneto_add_rss`, `magneto_check_rss`, `magneto_toggle_rss`, `magneto_delete_rss`
+- **Trash:** `magneto_list_trash`, `magneto_restore_trash`, `magneto_empty_trash`
+
+---
+
+## REST API & Webhooks
+
+Generate a personal bearer token (`mg_...`) under **Settings → API Token** to interact with `/api/*` directly from scripts, Raycast, or Apple Shortcuts:
+
+```bash
+curl -X POST https://magneto.example.com/api/transfers \
+  -H "Authorization: Bearer mg_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"magnet:?xt=urn:btih:...","target_dir":"Downloads","auto_extract":true}'
+```
+
+### Completion Webhooks
+
+Configure a webhook URL under **Settings → Notifications & Webhooks**. Magneto posts JSON with `X-Magneto-Event` (`transfer.completed`, `transfer.failed`, `transfer.quarantined`, or `transfer.test`) and, when a signing secret is configured, `X-Magneto-Signature: sha256=<hmac-sha256-hex>` over the raw request body. Payloads include `content` and `text` summary fields so Discord and Slack incoming webhooks work directly.
+
+---
+
+## Testing & Verification
 
 ```bash
 go test -race ./...
@@ -69,27 +233,3 @@ npm run types:check
 npm run check
 npm run build
 ```
-
-## macOS Desktop App (`desktop/`)
-
-Magneto includes a self-contained Electron wrapper for macOS with a frameless dark titlebar, menu bar tray icon, Dock transfer badge & completion notifications, native `magnet:` and `.torrent` handling, switchable server URL, and automatic VMPal VM startup:
-
-```bash
-# Run in development
-npm --prefix desktop install
-npm --prefix desktop start
-
-# Build signed Magneto.app (desktop/dist/mac-arm64/Magneto.app)
-npm --prefix desktop run pack
-
-# Build distributable .dmg
-npm --prefix desktop run dist
-```
-
-### Built-in MCP Server for AI Agents
-
-`Magneto.app` exposes a 20-tool MCP server (transfers, vault file management, and RSS automation) over **both**:
-- **Streamable HTTP** (`http://127.0.0.1:42070/mcp`, loopback-only, toggleable from **Magneto → AI Agents (MCP Server)…** or the menu bar tray)
-- **Stdio** (`Magneto.app/Contents/MacOS/Magneto --mcp`, spawns on demand and auto-wakes your VMPal VM if asleep)
-
-Generate a personal API token under **Settings → API Token** and click **Use for Desktop MCP** to connect it in one click, then copy either MCP JSON config snippet from **AI Agents (MCP Server)…**.
