@@ -2,7 +2,7 @@
     "name": "magneto-desktop",
     "version": "1.0.0",
     "private": true,
-    "description": "Native macOS desktop wrapper for Magneto",
+    "description": "Cross-platform desktop app for Magneto (macOS, Windows, Linux)",
     "author": "Eastechs",
     "main": "main.js",
     "scripts": {
@@ -10,7 +10,11 @@
         "start": "electron .",
         "mcp": "electron . --mcp",
         "pack": "npm run build:icons && electron-builder --mac dir",
-        "dist": "npm run build:icons && electron-builder --mac dmg"
+        "dist": "npm run build:icons && electron-builder --mac dmg",
+        "dist:mac": "npm run build:icons && electron-builder --mac dmg",
+        "dist:win": "npm run build:icons && electron-builder --win nsis portable",
+        "dist:linux": "npm run build:icons && electron-builder --linux AppImage deb",
+        "dist:all": "npm run build:icons && electron-builder -mwl"
     },
     "dependencies": {
         "@modelcontextprotocol/sdk": "^1.12.1",
@@ -59,6 +63,52 @@
                 {
                     "target": "dir",
                     "arch": [
+                        "arm64"
+                    ]
+                }
+            ]
+        },
+        "win": {
+            "icon": "assets/icon.ico",
+            "target": [
+                {
+                    "target": "nsis",
+                    "arch": [
+                        "x64",
+                        "arm64"
+                    ]
+                },
+                {
+                    "target": "portable",
+                    "arch": [
+                        "x64"
+                    ]
+                }
+            ]
+        },
+        "nsis": {
+            "oneClick": false,
+            "allowToChangeInstallationDirectory": true
+        },
+        "linux": {
+            "icon": "assets/icon.png",
+            "category": "Network",
+            "mimeTypes": [
+                "x-scheme-handler/magnet",
+                "application/x-bittorrent"
+            ],
+            "target": [
+                {
+                    "target": "AppImage",
+                    "arch": [
+                        "x64",
+                        "arm64"
+                    ]
+                },
+                {
+                    "target": "deb",
+                    "arch": [
+                        "x64",
                         "arm64"
                     ]
                 }

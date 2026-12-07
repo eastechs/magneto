@@ -14,6 +14,7 @@ import {
     X,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import DesktopDownloadsTray from '../components/DesktopDownloadsTray';
 import NewTransferModal from '../components/NewTransferModal';
 import { Button } from '../components/ui';
 import { type SharedProps, applyAccentTheme, formatBytes } from '../types/magneto';
@@ -520,6 +521,8 @@ export default function AppLayout({
                 initialTorrentFile={desktopTorrent}
                 defaultFolder={currentFolder}
             />
+
+            <DesktopDownloadsTray />
         </div>
     );
 }

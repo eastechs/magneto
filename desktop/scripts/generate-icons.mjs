@@ -208,12 +208,46 @@ function renderTrayIcon(size) {
     return encodePNG(size, size, buf);
 }
 
-// 1. Write standard PNG & macOS tray template icons
+// Minimal zero-dependency multi-resolution Windows .ico encoder (PNG-in-ICO)...
+function encodeICO(entries) {
+    const header = Buffer.alloc(6);
+    header.writeUInt16LE(0, 0); // reserved
+    header.writeUInt16LE(1, 2); // type = 1 (icon)
+    header.writeUInt16LE(entries.length, 4);
+
+    const dirEntries = [];
+    let offset = 6 + entries.length * 16;
+    for (const { size, png } of entries) {
+        const entry = Buffer.alloc(16);
+        entry[0] = size >= 256 ? 0 : size;
+        entry[1] = size >= 256 ? 0 : size;
+        entry[2] = 0; // palette colors
+        entry[3] = 0; // reserved
+        entry.writeUInt16LE(1, 4); // color planes
+        entry.writeUInt16LE(32, 6); // bits per pixel
+        entry.writeUInt32LE(png.length, 8);
+        entry.writeUInt32LE(offset, 12);
+        dirEntries.push(entry);
+        offset += png.length;
+    }
+
+    return Buffer.concat([header, ...dirEntries, ...entries.map((e) => e.png)]);
+}
+
+// 1. Write standard PNG, Windows/Linux colored tray icon, and macOS tray template icons
 fs.writeFileSync(path.join(assetsDir, 'icon.png'), renderAppIcon(512));
+fs.writeFileSync(path.join(assetsDir, 'tray.png'), renderAppIcon(32));
 fs.writeFileSync(path.join(assetsDir, 'trayTemplate.png'), renderTrayIcon(18));
 fs.writeFileSync(path.join(assetsDir, 'trayTemplate@2x.png'), renderTrayIcon(36));
 
-// 2. Build multi-resolution macOS .icns via iconutil (if on macOS)
+// 2. Build multi-resolution Windows .ico (16..256px)
+const icoSizes = [16, 32, 48, 64, 128, 256];
+fs.writeFileSync(
+    path.join(assetsDir, 'icon.ico'),
+    encodeICO(icoSizes.map((size) => ({ size, png: renderAppIcon(size) }))),
+);
+
+// 3. Build multi-resolution macOS .icns via iconutil (if on macOS)
 if (process.platform === 'darwin') {
     const iconsetDir = path.join(assetsDir, 'icon.iconset');
     fs.rmSync(iconsetDir, { recursive: true, force: true });
@@ -229,4 +263,4 @@ if (process.platform === 'darwin') {
     fs.rmSync(iconsetDir, { recursive: true, force: true });
 }
 
-console.log('Generated Magneto desktop icons in', assetsDir);
+console.log('Generated Magneto desktop icons (PNG, ICO, ICNS, tray) in', assetsDir);

@@ -262,6 +262,22 @@ export function getXsrfToken(): string {
     return match ? decodeURIComponent(match[1]) : '';
 }
 
+export type DesktopDownloadState = 'progressing' | 'paused' | 'completed' | 'cancelled' | 'interrupted';
+
+export type DesktopDownload = {
+    id: string;
+    filename: string;
+    savePath: string;
+    receivedBytes: number;
+    totalBytes: number;
+    speedBytesPerSec: number;
+    state: DesktopDownloadState;
+    startedAt: number;
+    finishedAt: number | null;
+};
+
+export type DesktopDownloadAction = 'pause' | 'resume' | 'cancel' | 'dismiss' | 'clear-completed' | 'show' | 'open';
+
 export type MagnetoDesktopBridge = {
     isDesktop: boolean;
     platform: string;
@@ -274,6 +290,9 @@ export type MagnetoDesktopBridge = {
     onOpenNewTransfer: (cb: () => void) => () => void;
     onOpenMagnet: (cb: (magnetUrl: string) => void) => () => void;
     onOpenTorrent: (cb: (payload: { name: string; base64: string }) => void) => () => void;
+    getDownloads?: () => Promise<DesktopDownload[]>;
+    onDownloadsChanged?: (cb: (downloads: DesktopDownload[]) => void) => () => void;
+    downloadAction?: (action: DesktopDownloadAction, id?: string) => void;
 };
 
 declare global {

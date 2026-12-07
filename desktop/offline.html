@@ -312,13 +312,15 @@
                         <label for="serverUrl">Server URL</label>
                         <input id="serverUrl" type="url" required placeholder="http://localhost:8000" />
 
-                        <label for="vmName">VMPal VM Name (for auto-start on localhost)</label>
-                        <input id="vmName" type="text" placeholder="Magneto" />
+                        <div id="vmpalSection">
+                            <label for="vmName">VMPal VM Name (for auto-start on localhost)</label>
+                            <input id="vmName" type="text" placeholder="Magneto" />
 
-                        <label class="check">
-                            <input id="autoStartVm" type="checkbox" />
-                            <span>Auto-start VMPal VM in background if offline</span>
-                        </label>
+                            <label class="check">
+                                <input id="autoStartVm" type="checkbox" />
+                                <span>Auto-start VMPal VM in background if offline</span>
+                            </label>
+                        </div>
 
                         <div class="actions">
                             <button type="submit" class="btn-primary" id="connectBtn">Save &amp; Connect</button>
@@ -326,9 +328,9 @@
                         </div>
                     </form>
 
-                    <p class="note">
-                        Defaults to your isolated VMPal VM at <code>http://localhost:8000</code>. Switch to a Droplet or
-                        Tailscale URL anytime from <strong>Magneto → Change Server URL…</strong>.
+                    <p class="note" id="serverNote">
+                        Defaults to <code>http://localhost:8000</code>. Point this to a local VM, cloud VPS, or
+                        Tailscale URL anytime from <strong>Change Server URL…</strong>.
                     </p>
                 </div>
 
@@ -623,6 +625,12 @@
                 const pal = THEME_PALETTES[cfg.theme] || THEME_PALETTES.orange;
                 document.documentElement.style.setProperty('--accent-300', pal[0]);
                 document.documentElement.style.setProperty('--accent-400', pal[1]);
+
+                if (desktop.platform !== 'darwin') {
+                    const vmpalSection = document.getElementById('vmpalSection');
+                    if (vmpalSection) vmpalSection.style.display = 'none';
+                    if (startVmBtn) startVmBtn.style.display = 'none';
+                }
 
                 serverInput.value = cfg.serverUrl;
                 vmInput.value = cfg.vmName;

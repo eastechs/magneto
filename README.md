@@ -1,6 +1,6 @@
 # Magneto
 
-A self-hosted, put.io-style download manager built with **Laravel for Go**, **Inertia v3**, **React 19**, and **Tailwind CSS v4** — with an optional **macOS Electron desktop app** and built-in **MCP server** for AI agents.
+A self-hosted, put.io-style download manager built with **Laravel for Go**, **Inertia v3**, **React 19**, and **Tailwind CSS v4** — with an optional **cross-platform Electron desktop app** (macOS, Windows, Linux) and built-in **MCP server** for AI agents.
 
 Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) onto an isolated local VM or cloud server, scan them for threats, extract archives automatically, and manage everything from a clean dark UI, REST API, or AI assistant.
 
@@ -11,8 +11,8 @@ Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) o
 ## Features
 
 - **Embedded Download Engine (`downloader/`):**
-  - `magnet:` links and `.torrent` files (with pre-download file selection & one-click sample/NFO skip) via `anacrolix/torrent` (DHT & PEX enabled, seeding disabled by default).
-  - Resumable, rate-limited direct HTTP/HTTPS downloads and drag-and-drop file uploads.
+  - `magnet:` links and `.torrent` files (with pre-download file selection & one-click sample/NFO skip) via `anacrolix/torrent` (DHT & PEX enabled, seeding disabled by default, staged cleanly out of sight until 100% complete).
+  - Resumable, rate-limited direct HTTP/HTTPS downloads (including URLs that redirect to `.torrent` files or `magnet:` links) and drag-and-drop file uploads.
   - **`yt-dlp` media integration:** Auto-detects video/audio pages (YouTube, Vimeo, Twitch, TikTok, Instagram, SoundCloud, Bandcamp, Rumble, etc.) or force `yt-dlp` on any supported site with `Best MP4`, `1080p`, `720p`, and `Audio (MP3)` presets.
 - **RSS Automation (`rss/`, `commands/poll_rss.go`):**
   - Subscribe to RSS 2.0 and Atom feeds (torrents, magnets, direct files, or YouTube channels) polled automatically every 10 minutes.
@@ -20,7 +20,7 @@ Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) o
 - **Pure-Go Archive Extraction (`vault/`):**
   - Auto-extracts `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.7z`, and `.rar` archives using `mholt/archives` with zip-slip, symlink-escape, and size/file-count guardrails.
 - **Pluggable Threat Scanning (`scanner/`):**
-  - Supports `noop` (default), **ClamAV** (`clamd` `INSTREAM` over Unix socket or TCP), **VirusTotal** (SHA-256 hash lookup), and **`hybrid`** (ClamAV + VirusTotal).
+  - Supports `noop` (default), **ClamAV** (`clamd` `INSTREAM` over Unix socket or TCP, cleanly skipping oversized media files above `clamd`'s stream limit while scanning all scripts/archives/documents), **VirusTotal** (SHA-256 hash lookup), and **`hybrid`** (ClamAV + VirusTotal).
   - Infected payloads are quarantined automatically and never auto-extracted.
 - **File Browser, 14-Day Trash & Sharing:**
   - Browse, search (`/` shortcut), sort, rename, move, preview (video, audio, images, PDF, text), download individual files with HTTP Range support, or stream folders and multi-file selections as on-the-fly `.zip` archives.
@@ -154,34 +154,39 @@ If you prefer running Magneto locally inside an isolated Linux VM with zero acce
 
 ---
 
-## macOS Desktop App (`desktop/`)
+## Desktop App (`desktop/` — macOS, Windows, Linux)
 
-Magneto includes a self-contained Electron wrapper for macOS (`desktop/`) that works with either a local VMPal VM or a remote cloud server:
+Magneto includes a self-contained Electron desktop app (`desktop/`) for **macOS, Windows, and Linux** that connects to either a local VM or a remote cloud server:
 
-- **Native macOS UX:** Frameless dark `hiddenInset` titlebar, custom Magneto app icon, menu bar tray icon, live Dock transfer badge, native macOS completion notifications, and Dock download progress bar.
+- **Live Local Download Tray:** Downloading files or streaming `Folder ZIP` archives to your computer opens a collapsible bottom-right download tray showing transferred bytes, percentage, live speed (MB/s), ETA, **Pause / Resume / Cancel**, native Dock/taskbar progress bar, **Show in Finder / Explorer**, and OS completion notifications.
+- **Native Desktop UX:** Frameless dark `hiddenInset` titlebar on macOS, custom Magneto icons (`.icns`, `.ico`, `.png`), system tray / menu bar icon, live Dock transfer badge, and native OS notifications for finished transfers.
 - **Native `magnet:` & `.torrent` Handling:** Clicking a `magnet:` link or opening a `.torrent` file launches Magneto straight into **+ New Transfer** with the link or inspected torrent file list preloaded.
-- **Server Switcher & VMPal Auto-Start:** Defaults to `http://localhost:8000` (with optional background VMPal VM auto-start if offline), or point it at any cloud URL via **Magneto → Change Server URL… (`⌘,`)**.
+- **Server Switcher & VMPal Auto-Start:** Defaults to `http://localhost:8000` (with optional background VMPal VM auto-start on macOS), or point it at any cloud/Tailscale URL anytime via **Change Server URL… (`⌘,` / `Ctrl+,`)**.
 
 ```bash
 # Install desktop dependencies & run in development
 npm --prefix desktop install
 npm --prefix desktop start
 
-# Build Magneto.app (desktop/dist/mac-arm64/Magneto.app)
+# macOS: build Magneto.app (desktop/dist/mac-arm64/Magneto.app) or distributable .dmg
 npm --prefix desktop run pack
+npm --prefix desktop run dist:mac
 
-# Build distributable .dmg
-npm --prefix desktop run dist
+# Windows: build NSIS installer (x64/arm64) + portable .exe
+npm --prefix desktop run dist:win
+
+# Linux: build AppImage + .deb (x64/arm64)
+npm --prefix desktop run dist:linux
 ```
 
 ---
 
 ## AI Agents & Built-in MCP Server
 
-`Magneto.app` embeds a **23-tool Model Context Protocol (MCP) server** (powered by `@modelcontextprotocol/sdk`) over **both** transports:
+`Magneto` desktop embeds a **23-tool Model Context Protocol (MCP) server** (powered by `@modelcontextprotocol/sdk`) over **both** transports:
 
-1. **Streamable HTTP** (`http://127.0.0.1:42070/mcp`) — loopback-only (`127.0.0.1`), toggleable from the menu bar tray or **Magneto → AI Agents (MCP Server)…** while `Magneto.app` is running.
-2. **Stdio** (`Magneto.app/Contents/MacOS/Magneto --mcp`) — runs headlessly on demand from any MCP client (even while the GUI app is open) and automatically wakes your local VMPal VM if configured.
+1. **Streamable HTTP** (`http://127.0.0.1:42070/mcp`) — loopback-only (`127.0.0.1`), toggleable from the tray or **AI Agents (MCP Server)…** while the desktop app is running.
+2. **Stdio** (`<Magneto executable> --mcp`) — runs headlessly on demand from any MCP client (even while the GUI app is open) and automatically wakes your local VMPal VM on macOS if configured.
 
 ### Quick Setup
 

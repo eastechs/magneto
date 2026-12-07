@@ -30,6 +30,11 @@ let pendingTorrentPath = null;
 let isQuitting = false;
 let httpMcpHandle = null;
 let mcpStatus = { running: false, url: null, error: null };
+let nextDownloadId = 1;
+const desktopDownloads = new Map();
+const downloadItems = new Map();
+const allowedDownloadPaths = new Set();
+let downloadsBroadcastTimer = null;
 
 // Single-instance lock applies only to the GUI app, never headless --mcp stdio workers...
 if (!IS_STDIO_MCP) {
@@ -314,6 +319,7 @@ function triggerNewTransfer() {
 
 function createWindow() {
     const { width, height, x, y } = config.windowBounds;
+    const windowIconPath = path.join(__dirname, 'assets', 'icon.png');
     mainWindow = new BrowserWindow({
         width,
         height,
@@ -322,6 +328,7 @@ function createWindow() {
         minWidth: 920,
         minHeight: 620,
         backgroundColor: '#09090b',
+        icon: process.platform !== 'darwin' && fs.existsSync(windowIconPath) ? windowIconPath : undefined,
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
         trafficLightPosition: { x: 16, y: 19 },
         show: false,
@@ -393,24 +400,155 @@ function createWindow() {
     });
 
     mainWindow.webContents.session.on('will-download', (_event, item) => {
-        item.on('updated', () => {
-            if (!mainWindow || mainWindow.isDestroyed()) return;
-            const total = item.getTotalBytes();
-            if (total > 0) {
-                mainWindow.setProgressBar(item.getReceivedBytes() / total);
+        const id = String(nextDownloadId++);
+        const startedAt = Date.now();
+        let lastSampleAt = startedAt;
+        let lastSampleBytes = 0;
+
+        const record = {
+            id,
+            filename: item.getFilename() || 'download',
+            savePath: item.getSavePath() || '',
+            receivedBytes: item.getReceivedBytes() || 0,
+            totalBytes: item.getTotalBytes() || 0,
+            speedBytesPerSec: 0,
+            state: item.isPaused() ? 'paused' : 'progressing',
+            startedAt,
+            finishedAt: null,
+        };
+
+        desktopDownloads.set(id, record);
+        downloadItems.set(id, item);
+        trimDownloadHistory();
+        syncWindowDownloadProgress();
+        broadcastDownloadsNow();
+
+        item.on('updated', (_updateEvent, state) => {
+            const now = Date.now();
+            const received = item.getReceivedBytes() || 0;
+            const total = item.getTotalBytes() || 0;
+            const savePath = item.getSavePath() || record.savePath;
+            if (savePath) {
+                record.savePath = savePath;
+                allowedDownloadPaths.add(savePath);
             }
+            record.filename = item.getFilename() || record.filename;
+            record.receivedBytes = received;
+            record.totalBytes = total;
+
+            const elapsedSec = (now - lastSampleAt) / 1000;
+            if (elapsedSec >= 0.4) {
+                const delta = Math.max(0, received - lastSampleBytes);
+                record.speedBytesPerSec = Math.round(delta / elapsedSec);
+                lastSampleAt = now;
+                lastSampleBytes = received;
+            }
+
+            if (state === 'interrupted') {
+                record.state = 'interrupted';
+                record.speedBytesPerSec = 0;
+            } else if (item.isPaused()) {
+                record.state = 'paused';
+                record.speedBytesPerSec = 0;
+            } else {
+                record.state = 'progressing';
+            }
+
+            syncWindowDownloadProgress();
+            scheduleDownloadsBroadcast();
         });
+
         item.once('done', (_doneEvent, state) => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-                mainWindow.setProgressBar(-1);
+            const savePath = item.getSavePath() || record.savePath;
+            if (savePath) {
+                record.savePath = savePath;
+                allowedDownloadPaths.add(savePath);
             }
-            if (state === 'completed' && process.platform === 'darwin' && app.dock) {
-                app.dock.downloadFinished(item.getSavePath());
+            record.filename = item.getFilename() || record.filename;
+            record.receivedBytes = item.getReceivedBytes() || record.receivedBytes;
+            record.totalBytes =
+                item.getTotalBytes() || (state === 'completed' ? record.receivedBytes : record.totalBytes);
+            record.speedBytesPerSec = 0;
+            record.state = state;
+            record.finishedAt = Date.now();
+            downloadItems.delete(id);
+
+            syncWindowDownloadProgress();
+            broadcastDownloadsNow();
+
+            if (state === 'completed') {
+                if (process.platform === 'darwin' && app.dock && savePath) {
+                    app.dock.downloadFinished(savePath);
+                }
+                if (Notification.isSupported()) {
+                    const note = new Notification({
+                        title: 'Download finished',
+                        body: record.filename,
+                    });
+                    if (savePath) {
+                        note.on('click', () => shell.showItemInFolder(savePath));
+                    }
+                    note.show();
+                }
             }
         });
     });
 
     void openServerOrSplash('/');
+}
+
+function getDownloadSnapshot() {
+    return Array.from(desktopDownloads.values()).sort((a, b) => b.startedAt - a.startedAt);
+}
+
+function trimDownloadHistory() {
+    const all = getDownloadSnapshot();
+    const finished = all.filter((d) => d.state !== 'progressing' && d.state !== 'paused');
+    if (finished.length > 15) {
+        for (const stale of finished.slice(15)) {
+            desktopDownloads.delete(stale.id);
+        }
+    }
+}
+
+function syncWindowDownloadProgress() {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+        return;
+    }
+    const active = Array.from(desktopDownloads.values()).filter(
+        (d) => d.state === 'progressing' || d.state === 'paused',
+    );
+    if (active.length === 0) {
+        mainWindow.setProgressBar(-1);
+        return;
+    }
+    const known = active.filter((d) => d.totalBytes > 0);
+    if (known.length === active.length) {
+        const total = known.reduce((sum, d) => sum + d.totalBytes, 0);
+        const received = known.reduce((sum, d) => sum + d.receivedBytes, 0);
+        mainWindow.setProgressBar(total > 0 ? Math.min(1, received / total) : 0);
+    } else {
+        // Streaming archive (e.g. Folder ZIP) where Content-Length is unknown: show indeterminate progress...
+        mainWindow.setProgressBar(2);
+    }
+}
+
+function broadcastDownloadsNow() {
+    clearTimeout(downloadsBroadcastTimer);
+    downloadsBroadcastTimer = null;
+    if (!mainWindow || mainWindow.isDestroyed()) {
+        return;
+    }
+    mainWindow.webContents.send('magneto:downloads-changed', getDownloadSnapshot());
+}
+
+function scheduleDownloadsBroadcast() {
+    if (downloadsBroadcastTimer) {
+        return;
+    }
+    downloadsBroadcastTimer = setTimeout(() => {
+        broadcastDownloadsNow();
+    }, 250);
 }
 
 let boundsSaveTimer = null;
@@ -474,8 +612,22 @@ function buildMenu() {
                 { label: 'RSS Automation', accelerator: 'CmdOrCtrl+3', click: () => navigateTo('/rss') },
                 { label: 'Trash', accelerator: 'CmdOrCtrl+4', click: () => navigateTo('/trash') },
                 { label: 'Settings', accelerator: 'CmdOrCtrl+5', click: () => navigateTo('/settings') },
+                ...(process.platform !== 'darwin'
+                    ? [
+                          { type: 'separator' },
+                          {
+                              label: 'Change Server URL…',
+                              accelerator: 'CmdOrCtrl+,',
+                              click: () => openDesktopSettings('settings'),
+                          },
+                          {
+                              label: 'AI Agents (MCP Server)…',
+                              click: () => openDesktopSettings('mcp'),
+                          },
+                      ]
+                    : []),
                 { type: 'separator' },
-                { role: 'close' },
+                { role: process.platform === 'darwin' ? 'close' : 'quit' },
             ],
         },
         { role: 'editMenu' },
@@ -515,14 +667,24 @@ function buildMenu() {
 }
 
 function createTray() {
-    const trayIconPath = path.join(__dirname, 'assets', 'trayTemplate.png');
+    const isMac = process.platform === 'darwin';
+    const preferred = isMac ? 'trayTemplate.png' : 'tray.png';
+    let trayIconPath = path.join(__dirname, 'assets', preferred);
+    if (!fs.existsSync(trayIconPath)) {
+        trayIconPath = path.join(__dirname, 'assets', 'icon.png');
+    }
     if (!fs.existsSync(trayIconPath)) {
         return;
     }
     const img = nativeImage.createFromPath(trayIconPath);
-    img.setTemplateImage(true);
+    if (isMac) {
+        img.setTemplateImage(true);
+    }
     tray = new Tray(img);
     tray.setToolTip('Magneto');
+    if (!isMac) {
+        tray.on('click', () => focusMainWindow());
+    }
     updateTrayMenu();
 }
 
@@ -552,7 +714,9 @@ function updateTrayMenu() {
             { type: 'separator' },
             { label: 'AI Agents (MCP Server)…', click: () => openDesktopSettings('mcp') },
             { label: 'Change Server URL…', click: () => openDesktopSettings('settings') },
-            { label: `Start VMPal VM (${config.vmName})`, click: () => void startVmpalVm(config.vmName) },
+            ...(process.platform === 'darwin'
+                ? [{ label: `Start VMPal VM (${config.vmName})`, click: () => void startVmpalVm(config.vmName) }]
+                : []),
             { type: 'separator' },
             {
                 label: 'Quit Magneto',
@@ -603,6 +767,79 @@ ipcMain.on('magneto:set-theme', (_event, theme) => {
     if (/^(sky|cyan|teal|emerald|indigo|violet|pink|rose|amber|orange)$/.test(clean)) {
         config.theme = clean;
         saveConfigToDisk();
+    }
+});
+
+ipcMain.handle('magneto:get-downloads', (event) => {
+    const senderUrl = event.senderFrame?.url || '';
+    if (!senderUrl.startsWith(config.serverUrl) && !senderUrl.startsWith('file://')) {
+        return [];
+    }
+    return getDownloadSnapshot();
+});
+
+ipcMain.on('magneto:download-action', (event, payload) => {
+    const senderUrl = event.senderFrame?.url || '';
+    if (!senderUrl.startsWith(config.serverUrl) && !senderUrl.startsWith('file://')) {
+        return;
+    }
+    const action = String(payload?.action || '');
+    const id = String(payload?.id || '');
+
+    if (action === 'clear-completed') {
+        for (const [key, rec] of desktopDownloads.entries()) {
+            if (rec.state !== 'progressing' && rec.state !== 'paused') {
+                desktopDownloads.delete(key);
+            }
+        }
+        broadcastDownloadsNow();
+        return;
+    }
+
+    const record = desktopDownloads.get(id);
+    const item = downloadItems.get(id);
+
+    switch (action) {
+        case 'pause':
+            if (item && !item.isPaused()) {
+                item.pause();
+                if (record) {
+                    record.state = 'paused';
+                    record.speedBytesPerSec = 0;
+                }
+                broadcastDownloadsNow();
+            }
+            break;
+        case 'resume':
+            if (item && item.canResume()) {
+                item.resume();
+                if (record) {
+                    record.state = 'progressing';
+                }
+                broadcastDownloadsNow();
+            }
+            break;
+        case 'cancel':
+            if (item) {
+                item.cancel();
+            }
+            break;
+        case 'dismiss':
+            if (record && record.state !== 'progressing' && record.state !== 'paused') {
+                desktopDownloads.delete(id);
+                broadcastDownloadsNow();
+            }
+            break;
+        case 'show':
+            if (record?.savePath && allowedDownloadPaths.has(record.savePath) && fs.existsSync(record.savePath)) {
+                shell.showItemInFolder(record.savePath);
+            }
+            break;
+        case 'open':
+            if (record?.savePath && allowedDownloadPaths.has(record.savePath) && fs.existsSync(record.savePath)) {
+                void shell.openPath(record.savePath);
+            }
+            break;
     }
 });
 
@@ -782,6 +1019,15 @@ void app.whenReady().then(async () => {
 
     if (app.isPackaged) {
         app.setAsDefaultProtocolClient('magnet');
+    }
+    // Capture magnet: links or .torrent files passed on cold launch (Windows / Linux)...
+    const initialMagnet = process.argv.find((a) => a.toLowerCase().startsWith('magnet:?'));
+    if (initialMagnet) {
+        pendingMagnetUrl = initialMagnet;
+    }
+    const initialTorrent = process.argv.find((a) => a.toLowerCase().endsWith('.torrent') && fs.existsSync(a));
+    if (initialTorrent) {
+        pendingTorrentPath = initialTorrent;
     }
     buildMenu();
     createTray();

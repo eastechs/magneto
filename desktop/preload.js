@@ -38,6 +38,17 @@ const api = {
         ipcRenderer.on('magneto:open-torrent', listener);
         return () => ipcRenderer.removeListener('magneto:open-torrent', listener);
     },
+    getDownloads() {
+        return ipcRenderer.invoke('magneto:get-downloads');
+    },
+    onDownloadsChanged(callback) {
+        const listener = (_event, downloads) => callback(downloads);
+        ipcRenderer.on('magneto:downloads-changed', listener);
+        return () => ipcRenderer.removeListener('magneto:downloads-changed', listener);
+    },
+    downloadAction(action, id = '') {
+        ipcRenderer.send('magneto:download-action', { action, id });
+    },
 };
 
 if (isLocalSplash) {
