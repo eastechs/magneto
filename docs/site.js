@@ -214,7 +214,7 @@ function setupCarousels() {
                     strong.textContent = title;
                     captionEl.append(strong);
                     if (caption) {
-                        captionEl.append(` — ${caption}`);
+                        captionEl.append(`, ${caption}`);
                     }
                 } else if (caption) {
                     captionEl.append(caption);
