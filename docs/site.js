@@ -81,7 +81,7 @@ async function hydrateLatestRelease() {
         const res = await fetch(API_URL, { headers: { Accept: 'application/vnd.github+json' } });
         if (!res.ok) return;
         const release = await res.json();
-        const tag = release.tag_name || 'v0.1.0';
+        const tag = release.tag_name || 'v0.2.0';
         const badgeEl = document.getElementById('release-tag-badge');
         if (badgeEl) {
             badgeEl.textContent = `${tag} · Open Source (MIT)`;
