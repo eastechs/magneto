@@ -179,7 +179,7 @@ npm --prefix desktop run dist:win
 npm --prefix desktop run dist:linux
 ```
 
-Push a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) or trigger **Actions → Release** manually in GitHub to build native macOS (`.dmg` for `arm64`/`x64`), Windows (`.exe` NSIS + portable), Linux (`.AppImage`/`.deb`), and Linux server (`amd64`/`arm64`) bundles automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml). *(macOS release builds from CI are unsigned; if Gatekeeper prompts on first launch, run `xattr -cr /Applications/Magneto.app` or right-click → Open.)*
+Desktop installers are built locally from source with the commands above. Pushing a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) or triggering **Actions → Release** builds and publishes the Linux server (`amd64`/`arm64`) bundles automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
 ---
 
