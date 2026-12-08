@@ -1,6 +1,6 @@
 # Magneto
 
-A self-hosted, put.io-style download manager built with **Laravel for Go**, **Inertia v3**, **React 19**, and **Tailwind CSS v4** — with an optional **cross-platform Electron desktop app** (macOS, Windows, Linux) and built-in **MCP server** for AI agents.
+A self-hosted, put.io-style download manager built with **Laravel Go**, **Inertia v3**, **React 19**, and **Tailwind CSS v4** — with an optional **cross-platform Electron desktop app** (macOS, Windows, Linux) and built-in **MCP server** for AI agents.
 
 Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) onto an isolated local VM or cloud server, scan them for threats, extract archives automatically, and manage everything from a clean dark UI, REST API, or AI assistant.
 
