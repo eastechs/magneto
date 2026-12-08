@@ -3,7 +3,7 @@
     "version": "0.1.0",
     "private": true,
     "description": "Cross-platform desktop app for Magneto (macOS, Windows, Linux)",
-    "homepage": "https://github.com/eastechs/magneto",
+    "homepage": "https://magnetodownloader.com",
     "license": "MIT",
     "author": "Eastechs, Inc. <support@eastechs.com>",
     "repository": "https://github.com/eastechs/magneto",
