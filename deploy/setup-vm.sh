@@ -49,9 +49,12 @@ sudo systemctl daemon-reload
 sudo systemctl enable magneto-web magneto-worker magneto-scheduler.timer
 sudo systemctl restart magneto-web magneto-worker magneto-scheduler.timer
 
-echo "==> Waiting for health check on http://127.0.0.1:8000/up ..."
+SERVER_PORT="$(grep -E '^SERVER_PORT=' "$APP_DIR/.env" 2>/dev/null | tail -n1 | cut -d= -f2 | tr -d '[:space:]')"
+SERVER_PORT="${SERVER_PORT:-42080}"
+
+echo "==> Waiting for health check on http://127.0.0.1:${SERVER_PORT}/up ..."
 for i in $(seq 1 15); do
-    if curl -fsS http://127.0.0.1:8000/up >/dev/null 2>&1; then
+    if curl -fsS "http://127.0.0.1:${SERVER_PORT}/up" >/dev/null 2>&1; then
         echo "==> Magneto is up and healthy!"
         sudo systemctl --no-pager --lines=0 status magneto-web magneto-worker | grep -E 'Loaded:|Active:' || true
         exit 0

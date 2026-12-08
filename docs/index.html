@@ -155,27 +155,226 @@
                         </div>
                     </div>
 
-                    <!-- Hero Screenshot -->
-                    <figure class="mt-14">
+                    <!-- Hero Screenshot Carousel -->
+                    <section
+                        class="mt-14"
+                        aria-roledescription="carousel"
+                        aria-label="Magneto app screenshots"
+                        data-carousel
+                    >
                         <div class="relative mx-auto max-w-5xl">
                             <div
                                 aria-hidden="true"
                                 class="pointer-events-none absolute -inset-2 rounded-3xl bg-gradient-to-b from-orange-500/20 via-orange-400/5 to-transparent blur-2xl"
                             ></div>
-                            <img
-                                src="assets/magneto-screenshot.png"
-                                alt="Magneto desktop application showing the dark file browser, left sidebar with storage usage and theme accents, and quick transfer actions"
-                                width="2784"
-                                height="1904"
-                                fetchpriority="high"
-                                class="relative block h-auto w-full"
-                            />
+
+                            <div class="relative">
+                                <div
+                                    class="pointer-events-none absolute inset-y-0 inset-x-2 z-20 flex items-center justify-between sm:inset-x-3"
+                                >
+                                    <button
+                                        type="button"
+                                        data-direction="previous"
+                                        aria-label="Previous screenshot"
+                                        class="pointer-events-auto inline-flex h-10 w-10 items-center justify-center rounded-full border border-zinc-700/90 bg-zinc-950/85 text-zinc-100 shadow-lg shadow-black/50 backdrop-blur-md transition hover:border-orange-400/60 hover:bg-zinc-900 hover:text-orange-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 cursor-pointer touch-manipulation"
+                                    >
+                                        <svg
+                                            class="h-5 w-5"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="2"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            aria-hidden="true"
+                                        >
+                                            <path d="m15 18-6-6 6-6" />
+                                        </svg>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        data-direction="next"
+                                        aria-label="Next screenshot"
+                                        class="pointer-events-auto inline-flex h-10 w-10 items-center justify-center rounded-full border border-zinc-700/90 bg-zinc-950/85 text-zinc-100 shadow-lg shadow-black/50 backdrop-blur-md transition hover:border-orange-400/60 hover:bg-zinc-900 hover:text-orange-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 cursor-pointer touch-manipulation"
+                                    >
+                                        <svg
+                                            class="h-5 w-5"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="2"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            aria-hidden="true"
+                                        >
+                                            <path d="m9 18 6-6-6-6" />
+                                        </svg>
+                                    </button>
+                                </div>
+
+                                <div
+                                    class="carousel-track relative flex overflow-x-auto snap-x snap-mandatory rounded-2xl touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+                                    tabindex="0"
+                                    role="group"
+                                    aria-label="Magneto screenshots"
+                                    data-carousel-track
+                                >
+                                    <figure
+                                        role="group"
+                                        aria-roledescription="slide"
+                                        aria-label="1 of 6"
+                                        data-marker-label="Transfers"
+                                        data-marker-name="Show Transfers screenshot"
+                                        data-slide-title="Transfers"
+                                        data-slide-caption="Live torrent, yt-dlp media, ClamAV scanning, auto-extraction, and quarantine queue."
+                                        class="w-full flex-none snap-center"
+                                    >
+                                        <div class="flex aspect-[3174/2106] w-full items-center justify-center">
+                                            <img
+                                                src="assets/magneto-transfers.png"
+                                                alt="Magneto Transfers view showing live magnet and yt-dlp downloads with speeds and peer counts, a ClamAV scan in progress, completed clean transfers, and a quarantined EICAR file"
+                                                width="3174"
+                                                height="2106"
+                                                fetchpriority="high"
+                                                class="block h-full w-full object-contain"
+                                            />
+                                        </div>
+                                    </figure>
+
+                                    <figure
+                                        role="group"
+                                        aria-roledescription="slide"
+                                        aria-label="2 of 6"
+                                        data-marker-label="Files"
+                                        data-marker-name="Show Files screenshot"
+                                        data-slide-title="Your Files"
+                                        data-slide-caption="Browse your vault, stream folders as exact-size ZIPs, extract archives, and share expiring links."
+                                        class="w-full flex-none snap-center"
+                                    >
+                                        <div class="flex aspect-[3174/2106] w-full items-center justify-center">
+                                            <img
+                                                src="assets/magneto-files.png"
+                                                alt="Magneto file browser showing folders with one-click ZIP downloads, ISO and archive files, vault disk usage breakdown, and ClamAV status"
+                                                width="3174"
+                                                height="2106"
+                                                fetchpriority="low"
+                                                loading="lazy"
+                                                class="block h-full w-full object-contain"
+                                            />
+                                        </div>
+                                    </figure>
+
+                                    <figure
+                                        role="group"
+                                        aria-roledescription="slide"
+                                        aria-label="3 of 6"
+                                        data-marker-label="New Transfer"
+                                        data-marker-name="Show New Transfer modal screenshot"
+                                        data-slide-title="New Transfer"
+                                        data-slide-caption="Paste magnet links, .torrent URLs, direct files, or yt-dlp video pages with auto-extract options."
+                                        class="w-full flex-none snap-center"
+                                    >
+                                        <div class="flex aspect-[3174/2106] w-full items-center justify-center">
+                                            <img
+                                                src="assets/magneto-new-transfer.png"
+                                                alt="Magneto New Transfer dialog for pasting magnet links, torrent URLs, direct links, or yt-dlp video pages with folder selection and auto-extraction toggles"
+                                                width="3174"
+                                                height="2106"
+                                                fetchpriority="low"
+                                                loading="lazy"
+                                                class="block h-full w-full object-contain"
+                                            />
+                                        </div>
+                                    </figure>
+
+                                    <figure
+                                        role="group"
+                                        aria-roledescription="slide"
+                                        aria-label="4 of 6"
+                                        data-marker-label="RSS"
+                                        data-marker-name="Show RSS Automation screenshot"
+                                        data-slide-title="RSS Automation"
+                                        data-slide-caption="Poll RSS, Atom, and YouTube feeds every 10 minutes with include/exclude filters and auto-pruning."
+                                        class="w-full flex-none snap-center"
+                                    >
+                                        <div class="flex aspect-[3174/2106] w-full items-center justify-center">
+                                            <img
+                                                src="assets/magneto-rss.png"
+                                                alt="Magneto RSS Automation page listing torrent, YouTube yt-dlp, and kernel feeds with active/paused states, include/exclude keyword chips, and Check now buttons"
+                                                width="3174"
+                                                height="2106"
+                                                fetchpriority="low"
+                                                loading="lazy"
+                                                class="block h-full w-full object-contain"
+                                            />
+                                        </div>
+                                    </figure>
+
+                                    <figure
+                                        role="group"
+                                        aria-roledescription="slide"
+                                        aria-label="5 of 6"
+                                        data-marker-label="Trash"
+                                        data-marker-name="Show Trash screenshot"
+                                        data-slide-title="14-Day Trash"
+                                        data-slide-caption="Recover deleted files and folders for 14 days before automatic hourly cleanup."
+                                        class="w-full flex-none snap-center"
+                                    >
+                                        <div class="flex aspect-[3174/2106] w-full items-center justify-center">
+                                            <img
+                                                src="assets/magneto-trash.png"
+                                                alt="Magneto 14-day Trash view showing deleted files and folders with original paths, sizes, purge countdowns, and one-click Restore buttons"
+                                                width="3174"
+                                                height="2106"
+                                                fetchpriority="low"
+                                                loading="lazy"
+                                                class="block h-full w-full object-contain"
+                                            />
+                                        </div>
+                                    </figure>
+
+                                    <figure
+                                        role="group"
+                                        aria-roledescription="slide"
+                                        aria-label="6 of 6"
+                                        data-marker-label="Settings"
+                                        data-marker-name="Show Settings and Themes screenshot"
+                                        data-slide-title="Settings &amp; Themes"
+                                        data-slide-caption="10 live Tailwind accent palettes, sidebar storage breakdown, native notifications, and webhooks."
+                                        class="w-full flex-none snap-center"
+                                    >
+                                        <div class="flex aspect-[3174/2106] w-full items-center justify-center">
+                                            <img
+                                                src="assets/magneto-settings.png"
+                                                alt="Magneto Settings view showing 10 Tailwind accent color palettes, 14-day trash and disk display controls, native OS notifications, and Discord completion webhooks"
+                                                width="3174"
+                                                height="2106"
+                                                fetchpriority="low"
+                                                loading="lazy"
+                                                class="block h-full w-full object-contain"
+                                            />
+                                        </div>
+                                    </figure>
+                                </div>
+                            </div>
                         </div>
-                        <figcaption class="mt-4 text-center text-xs text-zinc-500">
-                            Magneto desktop running against an isolated local VM — built with Laravel Go, Inertia v3,
-                            React 19, and Tailwind CSS v4.
-                        </figcaption>
-                    </figure>
+
+                        <p class="sr-only" role="status" aria-live="polite" data-carousel-status></p>
+
+                        <div class="mx-auto mt-4 flex max-w-5xl flex-col items-center gap-3.5 text-center">
+                            <p class="text-xs text-zinc-400 sm:text-sm" data-carousel-caption>
+                                <strong class="font-medium text-zinc-200">Transfers</strong> — Live torrent, yt-dlp
+                                media, ClamAV scanning, auto-extraction, and quarantine queue.
+                                <span class="ml-1.5 font-mono text-zinc-500">1 / 6</span>
+                            </p>
+
+                            <nav
+                                class="flex flex-wrap items-center justify-center gap-1.5"
+                                aria-label="Choose a screenshot"
+                                data-carousel-markers
+                            ></nav>
+                        </div>
+                    </section>
                 </div>
             </section>
 
@@ -675,7 +874,7 @@ ARCH=arm64 ./deploy/deploy-vm.sh ubuntu@&lt;server-ip&gt;</code></pre>
                         </div>
                         <p class="mt-1.5 text-xs text-zinc-400">
                             Zero access to your Mac's filesystem or LAN — reachable strictly over forwarded
-                            <code class="font-mono text-zinc-300">localhost:8000</code>, with background VM auto-start
+                            <code class="font-mono text-zinc-300">localhost:42080</code>, with background VM auto-start
                             built right into <code class="font-mono text-zinc-300">Magneto.app</code>.
                         </p>
                         <pre
@@ -683,7 +882,7 @@ ARCH=arm64 ./deploy/deploy-vm.sh ubuntu@&lt;server-ip&gt;</code></pre>
                             aria-labelledby="deploy-vmpal-title"
                             tabindex="0"
                             class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
-                        ><code id="deploy-vmpal-code"># 1. Create an Agent OS (ubuntu:26.04) VM in VMPal with port 8000 forwarded
+                        ><code id="deploy-vmpal-code"># 1. Create an Agent OS (ubuntu:26.04) VM in VMPal with port 42080 forwarded
 # 2. Unpack magneto-server-linux-arm64.tar.gz into /opt/magneto
 # 3. Set VMPal startCommand to supervise clamd, web, worker, and scheduler:
 /opt/magneto/start-agentos.sh</code></pre>

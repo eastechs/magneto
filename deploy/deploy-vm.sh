@@ -43,4 +43,4 @@ tar -C "$STAGE_DIR" -cf - . | ssh -p "$SSH_PORT" "$TARGET" "tar -C /tmp/magneto-
 echo "==> Running setup-vm.sh on $TARGET..."
 ssh -t -p "$SSH_PORT" "$TARGET" "chmod +x /tmp/magneto-release/deploy/setup-vm.sh && /tmp/magneto-release/deploy/setup-vm.sh /tmp/magneto-release && rm -rf /tmp/magneto-release"
 
-echo "==> Done! Open http://127.0.0.1:8000 (if port-forwarded) or http://<vm-ip>:8000"
+echo "==> Done! Open http://127.0.0.1:42080 (if port-forwarded) or http://<vm-ip>:42080"

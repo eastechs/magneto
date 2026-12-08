@@ -4,7 +4,7 @@ A self-hosted, put.io-style download manager built with **Laravel Go**, **Inerti
 
 Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) onto an isolated local VM or cloud server, scan them for threats, extract archives automatically, and manage everything from a clean dark UI, REST API, or AI assistant.
 
-![Magneto macOS desktop app](resources/images/magneto-screenshot.png)
+![Magneto Transfers queue showing live torrent, yt-dlp media, ClamAV scanning, auto-extraction, and quarantine status](resources/images/magneto-transfers.png)
 
 ---
 
@@ -55,11 +55,11 @@ npm run dev
 ```
 
 `npm run dev` starts three processes together:
-- Go web server (via `air` hot reload, default `http://localhost:8000`)
+- Go web server (via `air` hot reload, default `http://localhost:42080`)
 - Go queue worker (`queue:work` for downloads, scanning, extraction, and webhooks)
 - Vite+ dev server
 
-Open `http://localhost:8000` to create your owner account (registration closes automatically afterward).
+Open `http://localhost:42080` to create your owner account (registration closes automatically afterward).
 
 To run scheduled tasks (RSS polling & hourly trash purge) locally:
 
@@ -75,7 +75,8 @@ Configure Magneto via `.env` (see [`.env.example`](.env.example) and [`deploy/en
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `APP_URL` | `http://localhost:8000` | Public base URL (must match the host you access Magneto on in production) |
+| `APP_URL` | `http://localhost:42080` | Public base URL (must match the host you access Magneto on in production) |
+| `SERVER_PORT` | `42080` | HTTP server listen port (set to override the default port) |
 | `DATABASE_URL` | `sqlite:storage/magneto.sqlite` | SQLite path or PostgreSQL DSN (`postgres://...`) |
 | `MAGNETO_STORAGE_PATH` | `storage/magneto` | Directory where downloaded/extracted vault files are stored |
 | `MAGNETO_TORRENT_PORT` | `42069` | BitTorrent listen port |
@@ -114,11 +115,11 @@ SSH_PORT=2222 ./deploy/deploy-vm.sh ubuntu@127.0.0.1
 
 ### 2. HTTPS Reverse Proxy (Recommended for Cloud VMs)
 
-Magneto listens on `0.0.0.0:8000` by default and trusts standard reverse-proxy headers (`X-Forwarded-Proto`, `X-Forwarded-Host`). Put **Caddy**, **Nginx**, or **Tailscale Serve** in front of it for automatic TLS, then update `APP_URL` in `/opt/magneto/.env`:
+Magneto listens on `0.0.0.0:42080` by default (configurable via `SERVER_PORT`) and trusts standard reverse-proxy headers (`X-Forwarded-Proto`, `X-Forwarded-Host`). Put **Caddy**, **Nginx**, or **Tailscale Serve** in front of it for automatic TLS, then update `APP_URL` in `/opt/magneto/.env`:
 
 ```caddyfile
 magneto.example.com {
-    reverse_proxy 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:42080
 }
 ```
 
@@ -148,9 +149,9 @@ Check `/settings` to confirm `yt-dlp` version and scanner status.
 
 If you prefer running Magneto locally inside an isolated Linux VM with zero access to your Mac's filesystem or LAN (reachable strictly over a forwarded localhost port), `deploy/start-agentos.sh` supervises `clamd`, `freshclam`, `magneto serve`, `magneto queue:work`, and the `schedule:run` loop without requiring `systemd`:
 
-1. Create an **Agent OS (`ubuntu:26.04`)** VM in VMPal with `internet: true`, 4 GB RAM (if using ClamAV), and forward host port `8000` → guest port `8000`.
+1. Create an **Agent OS (`ubuntu:26.04`)** VM in VMPal with `internet: true`, 4 GB RAM (if using ClamAV), and forward host port `42080` → guest port `42080`.
 2. Install `ffmpeg`, `yt-dlp`, `clamav`, `clamav-daemon`, and `ca-certificates` inside the VM, then unpack the Linux ARM64 binary + `public/` + `deploy/` into `/opt/magneto`.
-3. Copy `deploy/start-agentos.sh` to `/opt/magneto/start-agentos.sh`, configure `/opt/magneto/.env` (`APP_URL=http://localhost:8000`), and set the VM's VMPal `startCommand` to `/opt/magneto/start-agentos.sh`.
+3. Copy `deploy/start-agentos.sh` to `/opt/magneto/start-agentos.sh`, configure `/opt/magneto/.env` (`APP_URL=http://localhost:42080`), and set the VM's VMPal `startCommand` to `/opt/magneto/start-agentos.sh`.
 
 ---
 
@@ -161,7 +162,7 @@ Magneto includes a self-contained Electron desktop app (`desktop/`) for **macOS,
 - **Live Local Download Tray:** Downloading files or streaming `Folder ZIP` archives to your computer opens a collapsible bottom-right download tray showing transferred bytes, percentage, live speed (MB/s), ETA, **Pause / Resume / Cancel**, native Dock/taskbar progress bar, **Show in Finder / Explorer**, and OS completion notifications.
 - **Native Desktop UX:** Frameless dark `hiddenInset` titlebar on macOS, custom Magneto icons (`.icns`, `.ico`, `.png`), system tray / menu bar icon, live Dock transfer badge, and native OS notifications for finished transfers.
 - **Native `magnet:` & `.torrent` Handling:** Clicking a `magnet:` link or opening a `.torrent` file launches Magneto straight into **+ New Transfer** with the link or inspected torrent file list preloaded.
-- **Server Switcher & VMPal Auto-Start:** Defaults to `http://localhost:8000` (with optional background VMPal VM auto-start on macOS), or point it at any cloud/Tailscale URL anytime via **Change Server URL… (`⌘,` / `Ctrl+,`)**.
+- **Server Switcher & VMPal Auto-Start:** Defaults to `http://localhost:42080` (with optional background VMPal VM auto-start on macOS), or point it at any cloud/Tailscale URL anytime via **Change Server URL… (`⌘,` / `Ctrl+,`)**.
 
 ```bash
 # Install desktop dependencies & run in development

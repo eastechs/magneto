@@ -9,6 +9,7 @@
             'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
         --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
         --color-orange-100: oklch(95.4% 0.038 75.164);
+        --color-orange-200: oklch(90.1% 0.076 70.697);
         --color-orange-300: oklch(83.7% 0.128 66.29);
         --color-orange-400: oklch(75% 0.183 55.934);
         --color-orange-500: oklch(70.5% 0.213 47.604);
@@ -34,6 +35,7 @@
         --color-zinc-800: oklch(27.4% 0.006 286.033);
         --color-zinc-900: oklch(21% 0.006 285.885);
         --color-zinc-950: oklch(14.1% 0.005 285.823);
+        --color-black: #000;
         --color-white: #fff;
         --spacing: 0.25rem;
         --container-xl: 36rem;
@@ -287,8 +289,22 @@
     }
 }
 @layer utilities {
+    .pointer-events-auto {
+        pointer-events: auto;
+    }
     .pointer-events-none {
         pointer-events: none;
+    }
+    .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border-width: 0;
     }
     .absolute {
         position: absolute;
@@ -305,8 +321,17 @@
     .-inset-2 {
         inset: calc(var(--spacing) * -2);
     }
+    .inset-x-2 {
+        inset-inline: calc(var(--spacing) * 2);
+    }
+    .inset-y-0 {
+        inset-block: 0px;
+    }
     .top-0 {
         top: 0px;
+    }
+    .z-20 {
+        z-index: 20;
     }
     .z-40 {
         z-index: 40;
@@ -344,6 +369,9 @@
     .mt-14 {
         margin-top: calc(var(--spacing) * 14);
     }
+    .ml-1\.5 {
+        margin-left: calc(var(--spacing) * 1.5);
+    }
     .block {
         display: block;
     }
@@ -358,6 +386,9 @@
     }
     .inline-flex {
         display: inline-flex;
+    }
+    .aspect-\[3174\/2106\] {
+        aspect-ratio: 3174/2106;
     }
     .h-1\.5 {
         height: calc(var(--spacing) * 1.5);
@@ -377,8 +408,11 @@
     .h-16 {
         height: calc(var(--spacing) * 16);
     }
-    .h-auto {
-        height: auto;
+    .h-full {
+        height: 100%;
+    }
+    .min-h-8 {
+        min-height: calc(var(--spacing) * 8);
     }
     .min-h-screen {
         min-height: 100vh;
@@ -419,8 +453,23 @@
     .max-w-xl {
         max-width: var(--container-xl);
     }
+    .flex-none {
+        flex: none;
+    }
     .cursor-pointer {
         cursor: pointer;
+    }
+    .touch-manipulation {
+        touch-action: manipulation;
+    }
+    .snap-x {
+        scroll-snap-type: x var(--tw-scroll-snap-strictness);
+    }
+    .snap-mandatory {
+        --tw-scroll-snap-strictness: mandatory;
+    }
+    .snap-center {
+        scroll-snap-align: center;
     }
     .list-none {
         list-style-type: none;
@@ -457,6 +506,9 @@
     }
     .gap-3 {
         gap: calc(var(--spacing) * 3);
+    }
+    .gap-3\.5 {
+        gap: calc(var(--spacing) * 3.5);
     }
     .gap-4 {
         gap: calc(var(--spacing) * 4);
@@ -541,6 +593,12 @@
             border-color: color-mix(in oklab, var(--color-orange-400) 30%, transparent);
         }
     }
+    .border-orange-400\/50 {
+        border-color: color-mix(in srgb, oklch(75% 0.183 55.934) 50%, transparent);
+        @supports (color: color-mix(in lab, red, red)) {
+            border-color: color-mix(in oklab, var(--color-orange-400) 50%, transparent);
+        }
+    }
     .border-purple-400\/25 {
         border-color: color-mix(in srgb, oklch(71.4% 0.203 305.504) 25%, transparent);
         @supports (color: color-mix(in lab, red, red)) {
@@ -566,6 +624,12 @@
         border-color: color-mix(in srgb, oklch(37% 0.013 285.805) 80%, transparent);
         @supports (color: color-mix(in lab, red, red)) {
             border-color: color-mix(in oklab, var(--color-zinc-700) 80%, transparent);
+        }
+    }
+    .border-zinc-700\/90 {
+        border-color: color-mix(in srgb, oklch(37% 0.013 285.805) 90%, transparent);
+        @supports (color: color-mix(in lab, red, red)) {
+            border-color: color-mix(in oklab, var(--color-zinc-700) 90%, transparent);
         }
     }
     .border-zinc-800 {
@@ -610,6 +674,12 @@
             background-color: color-mix(in oklab, var(--color-orange-400) 10%, transparent);
         }
     }
+    .bg-orange-400\/15 {
+        background-color: color-mix(in srgb, oklch(75% 0.183 55.934) 15%, transparent);
+        @supports (color: color-mix(in lab, red, red)) {
+            background-color: color-mix(in oklab, var(--color-orange-400) 15%, transparent);
+        }
+    }
     .bg-purple-400\/10 {
         background-color: color-mix(in srgb, oklch(71.4% 0.203 305.504) 10%, transparent);
         @supports (color: color-mix(in lab, red, red)) {
@@ -627,6 +697,9 @@
         @supports (color: color-mix(in lab, red, red)) {
             background-color: color-mix(in oklab, var(--color-sky-400) 10%, transparent);
         }
+    }
+    .bg-zinc-600 {
+        background-color: var(--color-zinc-600);
     }
     .bg-zinc-800 {
         background-color: var(--color-zinc-800);
@@ -727,6 +800,9 @@
     }
     .bg-clip-text {
         background-clip: text;
+    }
+    .object-contain {
+        object-fit: contain;
     }
     .p-1 {
         padding: var(--spacing);
@@ -852,6 +928,9 @@
     .text-emerald-300 {
         color: var(--color-emerald-300);
     }
+    .text-orange-200 {
+        color: var(--color-orange-200);
+    }
     .text-orange-300 {
         color: var(--color-orange-300);
     }
@@ -921,6 +1000,16 @@
             var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow),
             var(--tw-shadow);
     }
+    .shadow-black\/50 {
+        --tw-shadow-color: color-mix(in srgb, #000 50%, transparent);
+        @supports (color: color-mix(in lab, red, red)) {
+            --tw-shadow-color: color-mix(
+                in oklab,
+                color-mix(in oklab, var(--color-black) 50%, transparent) var(--tw-shadow-alpha),
+                transparent
+            );
+        }
+    }
     .shadow-orange-500\/20 {
         --tw-shadow-color: color-mix(in srgb, oklch(70.5% 0.213 47.604) 20%, transparent);
         @supports (color: color-mix(in lab, red, red)) {
@@ -929,6 +1018,12 @@
                 color-mix(in oklab, var(--color-orange-500) 20%, transparent) var(--tw-shadow-alpha),
                 transparent
             );
+        }
+    }
+    .ring-orange-400\/30 {
+        --tw-ring-color: color-mix(in srgb, oklch(75% 0.183 55.934) 30%, transparent);
+        @supports (color: color-mix(in lab, red, red)) {
+            --tw-ring-color: color-mix(in oklab, var(--color-orange-400) 30%, transparent);
         }
     }
     .ring-white\/10 {
@@ -985,6 +1080,14 @@
         border-color: var(--color-zinc-700);
     }
     @media (hover: hover) {
+        .hover\:border-orange-400\/60:hover {
+            border-color: color-mix(in srgb, oklch(75% 0.183 55.934) 60%, transparent);
+        }
+        @supports (color: color-mix(in lab, red, red)) {
+            .hover\:border-orange-400\/60:hover {
+                border-color: color-mix(in oklab, var(--color-orange-400) 60%, transparent);
+            }
+        }
         .hover\:border-zinc-600:hover {
             border-color: var(--color-zinc-600);
         }
@@ -1004,6 +1107,12 @@
         }
         .hover\:bg-zinc-800:hover {
             background-color: var(--color-zinc-800);
+        }
+        .hover\:bg-zinc-900:hover {
+            background-color: var(--color-zinc-900);
+        }
+        .hover\:text-orange-300:hover {
+            color: var(--color-orange-300);
         }
         .hover\:text-zinc-100:hover {
             color: var(--color-zinc-100);
@@ -1032,7 +1141,20 @@
             --tw-ring-color: color-mix(in oklab, var(--color-orange-400) 70%, transparent);
         }
     }
+    .focus-visible\:outline-2:focus-visible {
+        outline-style: var(--tw-outline-style);
+        outline-width: 2px;
+    }
+    .focus-visible\:outline-offset-2:focus-visible {
+        outline-offset: 2px;
+    }
+    .focus-visible\:outline-orange-400:focus-visible {
+        outline-color: var(--color-orange-400);
+    }
     @media (width >= 40rem) {
+        .sm\:inset-x-3 {
+            inset-inline: calc(var(--spacing) * 3);
+        }
         .sm\:grid-cols-2 {
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
@@ -1072,6 +1194,10 @@
         .sm\:text-lg {
             font-size: var(--text-lg);
             line-height: var(--tw-leading, var(--text-lg--line-height));
+        }
+        .sm\:text-sm {
+            font-size: var(--text-sm);
+            line-height: var(--tw-leading, var(--text-sm--line-height));
         }
     }
     @media (width >= 48rem) {
@@ -1119,6 +1245,29 @@
     body {
         font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     }
+}
+.carousel-track {
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+.carousel-track::-webkit-scrollbar {
+    display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .carousel-track {
+        scroll-behavior: smooth;
+    }
+}
+.carousel-track > :first-child {
+    order: clamp(0, var(--current) - (var(--children-count, sibling-count()) - 3), 1);
+}
+.carousel-track > :last-child {
+    order: calc(-1 * clamp(0, 2 - var(--current), 1));
+}
+@property --tw-scroll-snap-strictness {
+    syntax: '*';
+    inherits: false;
+    initial-value: proximity;
 }
 @property --tw-space-y-reverse {
     syntax: '*';
@@ -1338,6 +1487,11 @@
     syntax: '*';
     inherits: false;
 }
+@property --tw-outline-style {
+    syntax: '*';
+    inherits: false;
+    initial-value: solid;
+}
 @layer properties {
     @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or
         ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
@@ -1345,6 +1499,7 @@
         ::before,
         ::after,
         ::backdrop {
+            --tw-scroll-snap-strictness: proximity;
             --tw-space-y-reverse: 0;
             --tw-border-style: solid;
             --tw-gradient-position: initial;
@@ -1395,6 +1550,7 @@
             --tw-backdrop-opacity: initial;
             --tw-backdrop-saturate: initial;
             --tw-backdrop-sepia: initial;
+            --tw-outline-style: solid;
         }
     }
 }

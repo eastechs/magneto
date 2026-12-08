@@ -9,7 +9,7 @@ const { runStdioMcpServer, startHttpMcpServer } = require('./mcp');
 const IS_STDIO_MCP = process.argv.includes('--mcp');
 
 const DEFAULT_CONFIG = {
-    serverUrl: 'http://localhost:8000',
+    serverUrl: 'http://localhost:42080',
     vmName: 'Magneto',
     autoStartVm: true,
     theme: 'orange',
