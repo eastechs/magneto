@@ -1,6 +1,5 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
-    AlertTriangle,
     Archive,
     ArrowDownUp,
     Check,
@@ -25,6 +24,7 @@ import {
     X,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
+import { pushToastOnce } from '../../components/ToastViewport';
 import { Button, Card, FieldError, Modal, TextInput } from '../../components/ui';
 import AppLayout from '../../layouts/AppLayout';
 import {
@@ -51,6 +51,12 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
     const page = usePage<SharedProps>();
     const pageErrors = page.props.errors;
     const vaultFolders = page.props.vaultFolders ?? [''];
+
+    useEffect(() => {
+        if (pageErrors?.path) {
+            pushToastOnce(pageErrors, pageErrors.path, 'error');
+        }
+    }, [pageErrors]);
 
     const [selected, setSelected] = useState<string[]>([]);
     const [showNewFolder, setShowNewFolder] = useState(false);
@@ -262,14 +268,6 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
         router.get(`/files?${params.toString()}`, {}, { preserveState: true, preserveScroll: true });
     }
 
-    function selectedZipHref(): string {
-        const params = new URLSearchParams();
-        for (const p of selected) {
-            params.append('paths', p);
-        }
-        return `/files/zip?${params.toString()}`;
-    }
-
     const folderZipHref = currentPath ? `/files/zip?path=${encodeURIComponent(currentPath)}` : '/files/zip';
 
     return (
@@ -364,21 +362,11 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-accent-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-accent-300 transition"
                             >
                                 <Archive className="h-3.5 w-3.5" />
-                                Folder ZIP
+                                {currentPath ? 'Folder ZIP' : 'Download All (ZIP)'}
                             </a>
                         )}
                     </div>
                 </div>
-
-                {pageErrors?.path && (
-                    <div
-                        role="alert"
-                        className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200"
-                    >
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
-                        <span>{pageErrors.path}</span>
-                    </div>
-                )}
 
                 {showNewFolder && (
                     <Card className="p-4">
@@ -412,13 +400,16 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                             <strong>{selected.length}</strong> {selected.length === 1 ? 'item' : 'items'} selected
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
-                            <a
-                                href={selectedZipHref()}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-accent-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-accent-300 transition"
-                            >
-                                <Download className="h-3.5 w-3.5" />
-                                Download ZIP
-                            </a>
+                            <form method="POST" action="/files/zip" className="inline-flex">
+                                <input type="hidden" name="_token" value={page.props.csrfToken ?? getXsrfToken()} />
+                                {selected.map((p) => (
+                                    <input key={p} type="hidden" name="paths[]" value={p} />
+                                ))}
+                                <Button type="submit" variant="primary" size="sm">
+                                    <Download className="h-3.5 w-3.5" />
+                                    Download ZIP
+                                </Button>
+                            </form>
                             <Button type="button" variant="secondary" size="sm" onClick={() => openMove(selected)}>
                                 <FolderInput className="h-3.5 w-3.5" />
                                 Move

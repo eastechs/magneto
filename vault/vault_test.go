@@ -138,8 +138,15 @@ func TestStreamZipDeduplicatesNamesAndSkipsPartFiles(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := v.StreamZip(context.Background(), []string{"a/same.txt", "b/same.txt"}, &buf); err != nil {
-		t.Fatalf("StreamZip failed: %v", err)
+	plan, err := v.PlanZip(context.Background(), []string{"a/same.txt", "b/same.txt"})
+	if err != nil {
+		t.Fatalf("PlanZip failed: %v", err)
+	}
+	if err := v.StreamZipPlan(context.Background(), plan, &buf); err != nil {
+		t.Fatalf("StreamZipPlan failed: %v", err)
+	}
+	if plan.TotalBytes != int64(buf.Len()) {
+		t.Fatalf("expected PlanZip TotalBytes %d to match streamed bytes %d", plan.TotalBytes, buf.Len())
 	}
 
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))

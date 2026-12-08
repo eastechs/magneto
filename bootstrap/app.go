@@ -76,6 +76,7 @@ func share(r *web.Request) (inertia.Props, error) {
 		"name":      config.From(r).App.Name,
 		"auth.user": user,
 		"status":    r.Session().Get("status"),
+		"csrfToken": r.Session().Token(),
 	}
 
 	if user != nil {

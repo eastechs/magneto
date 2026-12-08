@@ -239,7 +239,7 @@ export default function DesktopDownloadsTray() {
                                                 style={{ width: `${Math.max(2, pct)}%` }}
                                             />
                                         ) : (
-                                            <div className="h-full w-2/5 rounded-full bg-accent-400/80 animate-pulse" />
+                                            <div className="h-full w-full rounded-full bg-gradient-to-r from-accent-400/20 via-accent-400 to-accent-400/20 animate-pulse" />
                                         )}
                                     </div>
                                 )}

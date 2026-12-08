@@ -760,9 +760,21 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 	}
 }
 
-func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) error {
+type ZipEntry struct {
+	AbsPath string
+	ZipPath string
+	Info    os.FileInfo
+	Size    int64
+}
+
+type ZipPlan struct {
+	Entries    []ZipEntry
+	TotalBytes int64
+}
+
+func (v *Vault) PlanZip(ctx context.Context, relPaths []string) (ZipPlan, error) {
 	if len(relPaths) == 0 {
-		return ErrInvalidPath
+		return ZipPlan{}, ErrInvalidPath
 	}
 
 	type resolvedItem struct {
@@ -775,23 +787,20 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 	for _, rel := range relPaths {
 		abs, norm, err := v.Resolve(rel)
 		if err != nil {
-			return err
+			return ZipPlan{}, err
 		}
 		info, err := os.Lstat(abs)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				return ErrNotFound
+				return ZipPlan{}, ErrNotFound
 			}
-			return err
+			return ZipPlan{}, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return ErrInvalidPath
+			return ZipPlan{}, ErrInvalidPath
 		}
 		items = append(items, resolvedItem{abs: abs, norm: norm, info: info})
 	}
-
-	zw := zip.NewWriter(w)
-	defer zw.Close()
 
 	singleDir := len(items) == 1 && items[0].info.IsDir()
 	seen := make(map[string]int)
@@ -808,19 +817,22 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 		}
 	}
 
+	var entries []ZipEntry
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
-			return err
+			return ZipPlan{}, err
 		}
 
 		if !item.info.IsDir() {
 			if isHiddenInternal(filepath.Base(item.abs)) {
 				continue
 			}
-			zipName := uniqueZipName(filepath.Base(item.abs))
-			if err := writeZipFile(zw, item.abs, zipName, item.info); err != nil {
-				return err
-			}
+			entries = append(entries, ZipEntry{
+				AbsPath: item.abs,
+				ZipPath: uniqueZipName(filepath.Base(item.abs)),
+				Info:    item.info,
+				Size:    item.info.Size(),
+			})
 			continue
 		}
 
@@ -860,9 +872,42 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 				return err
 			}
 
-			return writeZipFile(zw, p, uniqueZipName(zipPath), info)
+			entries = append(entries, ZipEntry{
+				AbsPath: p,
+				ZipPath: uniqueZipName(zipPath),
+				Info:    info,
+				Size:    info.Size(),
+			})
+			return nil
 		})
 		if err != nil {
+			return ZipPlan{}, err
+		}
+	}
+
+	return ZipPlan{
+		Entries:    entries,
+		TotalBytes: exactStoreZipSize(entries),
+	}, nil
+}
+
+func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) error {
+	plan, err := v.PlanZip(ctx, relPaths)
+	if err != nil {
+		return err
+	}
+	return v.StreamZipPlan(ctx, plan, w)
+}
+
+func (v *Vault) StreamZipPlan(ctx context.Context, plan ZipPlan, w io.Writer) error {
+	zw := zip.NewWriter(w)
+	defer zw.Close()
+
+	for _, entry := range plan.Entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := writeStoredZipFile(zw, entry); err != nil {
 			return err
 		}
 	}
@@ -870,33 +915,99 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 	return zw.Close()
 }
 
-func writeZipFile(zw *zip.Writer, absPath, zipPath string, info os.FileInfo) error {
-	header, err := zip.FileInfoHeader(info)
+func writeStoredZipFile(zw *zip.Writer, entry ZipEntry) error {
+	header, err := zip.FileInfoHeader(entry.Info)
 	if err != nil {
 		return err
 	}
-	header.Name = zipPath
-	// Store already-compressed media/archives uncompressed for fast streaming...
-	if isPreCompressed(zipPath) {
-		header.Method = zip.Store
-	} else {
-		header.Method = zip.Deflate
-	}
+	header.Name = entry.ZipPath
+	header.Method = zip.Store
 
 	dst, err := zw.CreateHeader(header)
 	if err != nil {
 		return err
 	}
 
-	src, err := os.Open(absPath)
+	src, err := os.Open(entry.AbsPath)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
 
-	_, err = io.Copy(dst, src)
+	written, err := io.Copy(dst, io.LimitReader(src, entry.Size))
+	if err != nil {
+		return err
+	}
+	if written != entry.Size {
+		return fmt.Errorf("file %q changed size while streaming zip", entry.ZipPath)
+	}
 
-	return err
+	return nil
+}
+
+// exactStoreZipSize computes the exact byte count emitted by Go's archive/zip.Writer
+// when streaming regular files via CreateHeader with Method == zip.Store.
+func exactStoreZipSize(entries []ZipEntry) int64 {
+	const (
+		fileHeaderLen      = 30
+		dataDescriptorLen  = 16
+		dataDescriptor64   = 24
+		directoryHeaderLen = 46
+		directoryEndLen    = 22
+		directory64EndLen  = 56
+		directory64LocLen  = 20
+		extTimeExtraLen    = 9
+		uint16Max          = uint64(0xffff)
+		uint32Max          = uint64(0xffffffff)
+	)
+
+	var offset uint64
+	var cdSize uint64
+	usedZip64 := false
+
+	for _, entry := range entries {
+		entryOffset := offset
+		nameLen := uint64(len(entry.ZipPath))
+		size := uint64(max(entry.Size, 0))
+
+		var extraLen uint64
+		if entry.Info != nil && !entry.Info.ModTime().IsZero() {
+			extraLen = extTimeExtraLen
+		}
+
+		// Local file header + stored file bytes + data descriptor...
+		offset += fileHeaderLen + nameLen + extraLen + size
+		if size >= uint32Max {
+			offset += dataDescriptor64
+		} else {
+			offset += dataDescriptorLen
+		}
+
+		// Central directory header (plus zip64 extra if size or offset reaches uint32Max)...
+		var zip64Extra uint64
+		if size >= uint32Max || entryOffset >= uint32Max {
+			usedZip64 = true
+			zip64Extra = 4
+			if size >= uint32Max {
+				zip64Extra += 16 // uncompressed + compressed uint64
+			}
+			if entryOffset >= uint32Max {
+				zip64Extra += 8
+			}
+		}
+		cdSize += directoryHeaderLen + nameLen + extraLen + zip64Extra
+	}
+
+	cdStart := offset
+	total := cdStart + cdSize
+	records := uint64(len(entries))
+
+	if usedZip64 || records >= uint16Max || cdSize >= uint32Max || cdStart >= uint32Max {
+		total += directory64EndLen + directory64LocLen
+	}
+	total += directoryEndLen
+
+	return int64(total)
 }
 
 func IsArchive(name string) bool {
@@ -1033,18 +1144,6 @@ func uniqueDirRel(v *Vault, parentRel, baseName string) string {
 	}
 
 	return candidate
-}
-
-func isPreCompressed(name string) bool {
-	ext := strings.ToLower(filepath.Ext(name))
-	switch ext {
-	case ".zip", ".gz", ".bz2", ".xz", ".zst", ".7z", ".rar",
-		".mp4", ".mkv", ".mov", ".avi", ".webm", ".mp3", ".flac", ".aac", ".ogg",
-		".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".pdf", ".dmg", ".iso":
-		return true
-	default:
-		return false
-	}
 }
 
 func countVisibleItems(dir string) int {

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strconv"
+	"strings"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -14,11 +16,6 @@ import (
 	"app/services"
 	"app/vault"
 )
-
-type BundleQuery struct {
-	Path  string   `json:"path"`
-	Paths []string `json:"paths"`
-}
 
 type BundleSelection struct {
 	Paths []string `json:"paths"`
@@ -31,24 +28,55 @@ func (f *BundleSelection) Rules() validation.Rules {
 }
 
 func Show(r *web.Request) *web.Response {
-	var query BundleQuery
-	_ = r.QueryInto(&query)
+	q := r.URL.Query()
+	var requested []string
+	for _, key := range []string{"paths", "paths[]"} {
+		for _, v := range q[key] {
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				requested = append(requested, trimmed)
+			}
+		}
+	}
 
-	requested := query.Paths
 	if len(requested) == 0 {
-		requested = []string{query.Path}
+		if single := strings.TrimSpace(q.Get("path")); single != "" {
+			requested = []string{single}
+		} else if q.Has("path") || len(q) == 0 {
+			requested = []string{""}
+		} else {
+			return web.Abort(http.StatusBadRequest)
+		}
 	}
 
 	return streamBundle(r, requested)
 }
 
 func Store(r *web.Request) *web.Response {
-	form, err := r.Validate[BundleSelection]()
-	if err != nil {
-		return web.Fail(err)
+	if strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+		form, err := r.Validate[BundleSelection]()
+		if err != nil {
+			return web.Fail(err)
+		}
+		return streamBundle(r, form.Paths)
 	}
 
-	return streamBundle(r, form.Paths)
+	if err := r.ParseForm(); err != nil {
+		return web.Abort(http.StatusBadRequest)
+	}
+
+	var requested []string
+	for _, key := range []string{"paths", "paths[]"} {
+		for _, v := range r.PostForm[key] {
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				requested = append(requested, trimmed)
+			}
+		}
+	}
+	if len(requested) == 0 {
+		return web.Invalid("paths", "Select at least one file or folder to download.")
+	}
+
+	return streamBundle(r, requested)
 }
 
 func streamBundle(r *web.Request, requested []string) *web.Response {
@@ -68,6 +96,17 @@ func streamBundle(r *web.Request, requested []string) *web.Response {
 		cleanPaths = append(cleanPaths, norm)
 	}
 
+	plan, err := svc.Vault.PlanZip(r, cleanPaths)
+	if err != nil {
+		if errors.Is(err, vault.ErrNotFound) {
+			return web.Abort(http.StatusNotFound)
+		}
+		if errors.Is(err, vault.ErrInvalidPath) {
+			return web.Abort(http.StatusBadRequest)
+		}
+		return web.Fail(err)
+	}
+
 	zipName := "magneto-bundle.zip"
 	if len(cleanPaths) == 1 {
 		if cleanPaths[0] == "" {
@@ -77,7 +116,11 @@ func streamBundle(r *web.Request, requested []string) *web.Response {
 		}
 	}
 
-	return web.StreamDownload(zipName, func(w io.Writer) error {
-		return svc.Vault.StreamZip(r, cleanPaths, w)
+	resp := web.StreamDownload(zipName, func(w io.Writer) error {
+		return svc.Vault.StreamZipPlan(r, plan, w)
 	})
+	if plan.TotalBytes > 0 {
+		resp.Header.Set("Content-Length", strconv.FormatInt(plan.TotalBytes, 10))
+	}
+	return resp
 }

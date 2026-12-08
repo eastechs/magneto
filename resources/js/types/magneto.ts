@@ -145,6 +145,7 @@ export type SharedProps = {
         user: User | null;
     };
     status?: string | null;
+    csrfToken?: string;
     storage?: DiskStats;
     scannerEngine?: string;
     autoExtractDefault?: boolean;

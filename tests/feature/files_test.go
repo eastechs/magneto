@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"app/database/factories"
@@ -88,5 +90,88 @@ func TestFileBrowserDownloadExtractAndZipBundle(t *testing.T) {
 
 	if _, err := os.Stat(filePath); !os.IsNotExist(err) {
 		t.Fatalf("expected docs/hello.txt to be deleted")
+	}
+}
+
+func TestZipBundleRespectsSelectedPathsAndSetsExactContentLength(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	svc := services.From(client.Context())
+
+	root, err := svc.Vault.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(root, "keep-dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "keep-dir", "inside.txt"), []byte("selected folder file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "keep-file.txt"), []byte("selected root file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ignore-me.mp4"), []byte("must not be included"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Multi-selection query (?paths=...&paths=...) must include ONLY selected items + exact Content-Length...
+	multiResp := client.ActingAs(&user).
+		Get("/files/zip?paths=keep-dir&paths=keep-file.txt").
+		AssertOK()
+
+	if gotCL := multiResp.Header.Get("Content-Length"); gotCL != strconv.Itoa(len(multiResp.Body)) {
+		t.Fatalf("expected exact Content-Length %d, got %q", len(multiResp.Body), gotCL)
+	}
+	if cd := multiResp.Header.Get("Content-Disposition"); !strings.Contains(cd, "magneto-bundle.zip") {
+		t.Fatalf("expected magneto-bundle.zip disposition, got %q", cd)
+	}
+
+	zr, err := zip.NewReader(bytes.NewReader([]byte(multiResp.Body)), int64(len(multiResp.Body)))
+	if err != nil {
+		t.Fatalf("invalid multi-selection zip: %v", err)
+	}
+	names := make(map[string]bool, len(zr.File))
+	for _, f := range zr.File {
+		names[f.Name] = true
+	}
+	if len(names) != 2 || !names["keep-dir/inside.txt"] || !names["keep-file.txt"] || names["ignore-me.mp4"] {
+		t.Fatalf("expected only selected files in zip, got %v", names)
+	}
+
+	// Single selected folder via ?paths=keep-dir must name archive keep-dir.zip (never magneto-files.zip)...
+	singleResp := client.ActingAs(&user).
+		Get("/files/zip?paths=keep-dir").
+		AssertOK()
+	if cd := singleResp.Header.Get("Content-Disposition"); !strings.Contains(cd, "keep-dir.zip") {
+		t.Fatalf("expected keep-dir.zip disposition, got %q", cd)
+	}
+	if gotCL := singleResp.Header.Get("Content-Length"); gotCL != strconv.Itoa(len(singleResp.Body)) {
+		t.Fatalf("expected exact Content-Length %d, got %q", len(singleResp.Body), gotCL)
+	}
+
+	// Native form POST /files/zip with multiple paths[] fields must bundle ONLY selected items + exact Content-Length...
+	postResp := client.ActingAs(&user).
+		Post("/files/zip", url.Values{
+			"paths[]": {"keep-dir", "keep-file.txt"},
+		}).
+		AssertOK()
+	if gotCL := postResp.Header.Get("Content-Length"); gotCL != strconv.Itoa(len(postResp.Body)) {
+		t.Fatalf("expected exact POST Content-Length %d, got %q", len(postResp.Body), gotCL)
+	}
+	if cd := postResp.Header.Get("Content-Disposition"); !strings.Contains(cd, "magneto-bundle.zip") {
+		t.Fatalf("expected magneto-bundle.zip disposition from POST, got %q", cd)
+	}
+	postZR, err := zip.NewReader(bytes.NewReader([]byte(postResp.Body)), int64(len(postResp.Body)))
+	if err != nil {
+		t.Fatalf("invalid POST zip: %v", err)
+	}
+	postNames := make(map[string]bool, len(postZR.File))
+	for _, f := range postZR.File {
+		postNames[f.Name] = true
+	}
+	if len(postNames) != 2 || !postNames["keep-dir/inside.txt"] || !postNames["keep-file.txt"] || postNames["ignore-me.mp4"] {
+		t.Fatalf("expected only selected files in POST zip, got %v", postNames)
 	}
 }

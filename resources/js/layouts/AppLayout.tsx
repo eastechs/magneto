@@ -11,11 +11,11 @@ import {
     Settings,
     Shield,
     Trash2,
-    X,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import DesktopDownloadsTray from '../components/DesktopDownloadsTray';
 import NewTransferModal from '../components/NewTransferModal';
+import ToastViewport, { pushToastOnce } from '../components/ToastViewport';
 import { Button } from '../components/ui';
 import { type SharedProps, applyAccentTheme, formatBytes } from '../types/magneto';
 
@@ -45,7 +45,6 @@ export default function AppLayout({
 
     const rawToast = page.flash?.toast;
     const toastMessage = typeof rawToast === 'string' ? rawToast : null;
-    const [dismissedToast, setDismissedToast] = useState<string | null>(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [desktopMagnet, setDesktopMagnet] = useState('');
     const [desktopTorrent, setDesktopTorrent] = useState<File | null>(null);
@@ -204,8 +203,11 @@ export default function AppLayout({
     }, [desktop]);
 
     useEffect(() => {
-        setDismissedToast(null);
-    }, [toastMessage]);
+        if (!toastMessage) {
+            return;
+        }
+        pushToastOnce(page.flash, toastMessage);
+    }, [page.flash, toastMessage]);
 
     useEffect(() => {
         setSearchText(initialSearch);
@@ -243,8 +245,6 @@ export default function AppLayout({
         setDesktopTorrent(null);
         onExternalNewTransferClose?.();
     }
-
-    const visibleToast = toastMessage && dismissedToast !== toastMessage ? toastMessage : null;
 
     const diskTotal = storage?.total_bytes ?? 0;
     const diskFree = storage?.free_bytes ?? 0;
@@ -492,25 +492,7 @@ export default function AppLayout({
                 </aside>
 
                 <main className="flex-1 min-w-0">
-                    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
-                        {visibleToast && (
-                            <div
-                                role="status"
-                                className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-accent-400/30 bg-accent-400/10 px-4 py-3 text-sm text-accent-200"
-                            >
-                                <span>{visibleToast}</span>
-                                <button
-                                    type="button"
-                                    onClick={() => setDismissedToast(visibleToast)}
-                                    className="rounded-md p-1 text-accent-300/80 hover:bg-accent-400/10 hover:text-accent-200 cursor-pointer"
-                                    aria-label="Dismiss message"
-                                >
-                                    <X className="h-4 w-4" />
-                                </button>
-                            </div>
-                        )}
-                        {children}
-                    </div>
+                    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">{children}</div>
                 </main>
             </div>
 
@@ -522,6 +504,7 @@ export default function AppLayout({
                 defaultFolder={currentFolder}
             />
 
+            <ToastViewport />
             <DesktopDownloadsTray />
         </div>
     );
