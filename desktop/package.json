@@ -1,9 +1,12 @@
 {
     "name": "magneto-desktop",
-    "version": "1.0.0",
+    "version": "0.1.0",
     "private": true,
     "description": "Cross-platform desktop app for Magneto (macOS, Windows, Linux)",
-    "author": "Eastechs",
+    "homepage": "https://github.com/eastechs/magneto",
+    "license": "MIT",
+    "author": "Eastechs, Inc. <support@eastechs.com>",
+    "repository": "https://github.com/eastechs/magneto",
     "main": "main.js",
     "scripts": {
         "build:icons": "node scripts/generate-icons.mjs",
@@ -55,6 +58,7 @@
         "mac": {
             "category": "public.app-category.utilities",
             "icon": "assets/icon.icns",
+            "artifactName": "Magneto-${version}-mac-${arch}.${ext}",
             "darkModeSupport": true,
             "notarize": false,
             "hardenedRuntime": false,
@@ -88,11 +92,17 @@
         },
         "nsis": {
             "oneClick": false,
-            "allowToChangeInstallationDirectory": true
+            "allowToChangeInstallationDirectory": true,
+            "artifactName": "Magneto-${version}-win-setup.${ext}"
+        },
+        "portable": {
+            "artifactName": "Magneto-${version}-win-${arch}-portable.${ext}"
         },
         "linux": {
             "icon": "assets/icon.png",
+            "maintainer": "Eastechs, Inc. <support@eastechs.com>",
             "category": "Network",
+            "artifactName": "Magneto-${version}-linux-${arch}.${ext}",
             "mimeTypes": [
                 "x-scheme-handler/magnet",
                 "application/x-bittorrent"

@@ -41,7 +41,7 @@ Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) o
 
 ### Prerequisites
 
-- **Go 1.25+**
+- **Go 1.27+**
 - **Node.js 22+** and `npm`
 - *(Optional)* `yt-dlp` and `ffmpeg` on `PATH` for video/audio downloads
 
@@ -179,7 +179,7 @@ npm --prefix desktop run dist:win
 npm --prefix desktop run dist:linux
 ```
 
-Push a version tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`) or trigger **Actions → Release** manually in GitHub to build native macOS (`.dmg` for `arm64`/`x64`), Windows (`.exe` NSIS + portable), Linux (`.AppImage`/`.deb`), and Linux server (`amd64`/`arm64`) bundles automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml).
+Push a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) or trigger **Actions → Release** manually in GitHub to build native macOS (`.dmg` for `arm64`/`x64`), Windows (`.exe` NSIS + portable), Linux (`.AppImage`/`.deb`), and Linux server (`amd64`/`arm64`) bundles automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml). *(macOS release builds from CI are unsigned; if Gatekeeper prompts on first launch, run `xattr -cr /Applications/Magneto.app` or right-click → Open.)*
 
 ---
 
