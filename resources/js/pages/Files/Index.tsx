@@ -6,6 +6,7 @@ import {
     ChevronRight,
     Copy,
     Download,
+    Ellipsis,
     Eye,
     File,
     FileArchive,
@@ -23,7 +24,7 @@ import {
     Trash2,
     X,
 } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { pushToastOnce } from '../../components/ToastViewport';
 import { Button, Card, FieldError, Modal, TextInput } from '../../components/ui';
 import AppLayout from '../../layouts/AppLayout';
@@ -60,8 +61,10 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
 
     const [selected, setSelected] = useState<string[]>([]);
     const [showNewFolder, setShowNewFolder] = useState(false);
+    const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
     const [extractingPath, setExtractingPath] = useState<string | null>(null);
     const [newTransferOpen, setNewTransferOpen] = useState(false);
+    const actionsMenuRef = useRef<HTMLDivElement | null>(null);
 
     // Rename modal state
     const [renameEntry, setRenameEntry] = useState<VaultEntry | null>(null);
@@ -92,8 +95,31 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
     useEffect(() => {
         setSelected([]);
         setShowNewFolder(false);
+        setActionsMenuOpen(false);
         folderForm.setData('parent', currentPath);
     }, [currentPath, search]);
+
+    useEffect(() => {
+        if (!actionsMenuOpen) {
+            return;
+        }
+        function handlePointerDown(e: MouseEvent) {
+            if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+                setActionsMenuOpen(false);
+            }
+        }
+        function handleKeyDown(e: KeyboardEvent) {
+            if (e.key === 'Escape') {
+                setActionsMenuOpen(false);
+            }
+        }
+        document.addEventListener('mousedown', handlePointerDown);
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', handlePointerDown);
+            window.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [actionsMenuOpen]);
 
     useEffect(() => {
         if (!previewEntry || previewEntry.kind !== 'text') {
@@ -118,6 +144,19 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
             cancelled = true;
         };
     }, [previewEntry]);
+
+    useEffect(() => {
+        if (selected.length === 0 || actionsMenuOpen || renameEntry || movePaths || previewEntry || shareEntry) {
+            return;
+        }
+        function handleKeyDown(e: KeyboardEvent) {
+            if (e.key === 'Escape') {
+                setSelected([]);
+            }
+        }
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [selected.length, actionsMenuOpen, renameEntry, movePaths, previewEntry, shareEntry]);
 
     function toggleSelect(path: string) {
         setSelected((prev) => (prev.includes(path) ? prev.filter((item) => item !== path) : [...prev, path]));
@@ -280,9 +319,9 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
         >
             <Head title="Your Files · Magneto" />
 
-            <div className="space-y-5">
+            <div className={`space-y-5 ${selected.length > 0 ? 'pb-20' : ''}`}>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-zinc-800/80 pb-4">
-                    <div>
+                    <div className="min-w-0 flex-1">
                         {search ? (
                             <div className="flex items-center gap-2.5">
                                 <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
@@ -325,7 +364,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                         )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                         <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900/80 p-0.5 text-xs">
                             {(['name', 'size', 'date'] as const).map((field) => (
                                 <button
@@ -345,25 +384,53 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                         </div>
 
                         {!search && (
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => setShowNewFolder((prev) => !prev)}
-                            >
-                                <FolderPlus className="h-3.5 w-3.5" />
-                                New Folder
-                            </Button>
-                        )}
+                            <div ref={actionsMenuRef} className="relative">
+                                <button
+                                    type="button"
+                                    aria-label="Folder actions"
+                                    aria-haspopup="menu"
+                                    aria-expanded={actionsMenuOpen}
+                                    onClick={() => setActionsMenuOpen((prev) => !prev)}
+                                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${
+                                        actionsMenuOpen
+                                            ? 'border-zinc-700 bg-zinc-800 text-zinc-100'
+                                            : 'border-zinc-800 bg-zinc-900/80 text-zinc-400 hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100'
+                                    }`}
+                                >
+                                    <Ellipsis className="h-4 w-4" />
+                                </button>
 
-                        {entries.length > 0 && !search && (
-                            <a
-                                href={folderZipHref}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-accent-400 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-accent-300 transition"
-                            >
-                                <Archive className="h-3.5 w-3.5" />
-                                {currentPath ? 'Folder ZIP' : 'Download All (ZIP)'}
-                            </a>
+                                {actionsMenuOpen && (
+                                    <div
+                                        role="menu"
+                                        className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-zinc-800 bg-zinc-900/95 p-1 shadow-2xl shadow-black/70 backdrop-blur-md"
+                                    >
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                                setActionsMenuOpen(false);
+                                                setShowNewFolder((prev) => !prev);
+                                            }}
+                                            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800 hover:text-zinc-50 transition cursor-pointer"
+                                        >
+                                            <FolderPlus className="h-3.5 w-3.5 text-zinc-400" />
+                                            New Folder
+                                        </button>
+                                        {entries.length > 0 && (
+                                            <a
+                                                role="menuitem"
+                                                href={folderZipHref}
+                                                onClick={() => setActionsMenuOpen(false)}
+                                                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800 hover:text-zinc-50 transition"
+                                            >
+                                                <Archive className="h-3.5 w-3.5 text-accent-400" />
+                                                {currentPath ? 'Folder ZIP' : 'Download All (ZIP)'}
+                                            </a>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
                         )}
                     </div>
                 </div>
@@ -392,37 +459,6 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                             </div>
                         </form>
                     </Card>
-                )}
-
-                {selected.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent-400/30 bg-accent-400/10 px-4 py-2.5 text-xs text-accent-200">
-                        <span>
-                            <strong>{selected.length}</strong> {selected.length === 1 ? 'item' : 'items'} selected
-                        </span>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <form method="POST" action="/files/zip" className="inline-flex">
-                                <input type="hidden" name="_token" value={page.props.csrfToken ?? getXsrfToken()} />
-                                {selected.map((p) => (
-                                    <input key={p} type="hidden" name="paths[]" value={p} />
-                                ))}
-                                <Button type="submit" variant="primary" size="sm">
-                                    <Download className="h-3.5 w-3.5" />
-                                    Download ZIP
-                                </Button>
-                            </form>
-                            <Button type="button" variant="secondary" size="sm" onClick={() => openMove(selected)}>
-                                <FolderInput className="h-3.5 w-3.5" />
-                                Move
-                            </Button>
-                            <Button type="button" variant="danger" size="sm" onClick={handleBulkDelete}>
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Delete
-                            </Button>
-                            <Button type="button" variant="ghost" size="sm" onClick={() => setSelected([])}>
-                                Clear
-                            </Button>
-                        </div>
-                    </div>
                 )}
 
                 {entries.length === 0 ? (
@@ -649,6 +685,54 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                     </Card>
                 )}
             </div>
+
+            {selected.length > 0 && (
+                <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4 lg:left-60">
+                    <div
+                        role="region"
+                        aria-label="Selected item actions"
+                        className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-zinc-700/80 bg-zinc-900/95 px-3.5 py-2 text-xs shadow-2xl shadow-black/75 ring-1 ring-accent-400/20 backdrop-blur-md"
+                    >
+                        <span className="inline-flex items-center gap-2 pr-1 text-zinc-200">
+                            <span className="inline-flex min-w-5 items-center justify-center rounded-md bg-accent-400/15 px-1.5 py-0.5 font-semibold text-accent-300">
+                                {selected.length}
+                            </span>
+                            <span className="text-zinc-300">{selected.length === 1 ? 'item' : 'items'} selected</span>
+                        </span>
+                        <span className="hidden h-4 w-px bg-zinc-800 sm:block" aria-hidden="true" />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <form method="POST" action="/files/zip" className="inline-flex">
+                                <input type="hidden" name="_token" value={page.props.csrfToken ?? getXsrfToken()} />
+                                {selected.map((p) => (
+                                    <input key={p} type="hidden" name="paths[]" value={p} />
+                                ))}
+                                <Button type="submit" variant="primary" size="sm">
+                                    <Download className="h-3.5 w-3.5" />
+                                    Download ZIP
+                                </Button>
+                            </form>
+                            <Button type="button" variant="secondary" size="sm" onClick={() => openMove(selected)}>
+                                <FolderInput className="h-3.5 w-3.5" />
+                                Move
+                            </Button>
+                            <Button type="button" variant="danger" size="sm" onClick={handleBulkDelete}>
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                title="Clear selection (Esc)"
+                                onClick={() => setSelected([])}
+                            >
+                                <X className="h-3.5 w-3.5" />
+                                Clear
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Rename Modal */}
             <Modal
