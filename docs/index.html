@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="en" class="dark">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="color-scheme" content="dark" />
+        <title>Magneto — Self-Hosted put.io Clone Built with Laravel for Go</title>
+        <meta
+            name="description"
+            content="A single-binary, self-hosted put.io clone built with Laravel for Go, Inertia v3, and React 19. Run inside an isolated VMPal VM or a $5 cloud VPS with native macOS, Windows & Linux desktop apps and a 23-tool MCP server."
+        />
+        <meta property="og:title" content="Magneto — Your Private, Self-Hosted put.io" />
+        <meta
+            property="og:description"
+            content="Single-binary download manager for magnets, .torrent, direct URLs & yt-dlp with RSS automation, ClamAV/VirusTotal scanning, auto-extract, native desktop apps, and a built-in 23-tool MCP server."
+        />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://eastechs.github.io/magneto/" />
+        <meta property="og:image" content="https://eastechs.github.io/magneto/assets/magneto-screenshot.png" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Magneto — Self-Hosted put.io Clone" />
+        <meta
+            name="twitter:description"
+            content="Single-binary Go download manager with native macOS/Windows/Linux desktop apps and built-in MCP server."
+        />
+        <meta name="twitter:image" content="https://eastechs.github.io/magneto/assets/magneto-screenshot.png" />
+        <link rel="icon" href="assets/favicon.ico" sizes="any" />
+        <link rel="icon" type="image/png" href="assets/icon.png" />
+        <link rel="stylesheet" href="assets/site.css" />
+        <script src="site.js" defer></script>
+    </head>
+    <body
+        class="min-h-screen bg-zinc-950 text-zinc-100 antialiased selection:bg-orange-400/30 selection:text-orange-100"
+    >
+        <!-- Sticky Navigation -->
+        <header class="sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
+            <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+                <a href="#top" class="inline-flex items-center gap-2.5 text-zinc-50 hover:opacity-90 transition">
+                    <img
+                        src="assets/icon.png"
+                        alt=""
+                        width="30"
+                        height="30"
+                        class="h-7.5 w-7.5 rounded-lg ring-1 ring-white/10"
+                    />
+                    <span class="text-base font-semibold tracking-tight">Magneto</span>
+                </a>
+
+                <nav aria-label="Primary" class="hidden md:block">
+                    <ul class="flex items-center gap-6 text-sm text-zinc-400">
+                        <li><a href="#features" class="hover:text-zinc-100 transition">Features</a></li>
+                        <li><a href="#download" class="hover:text-zinc-100 transition">Download</a></li>
+                        <li><a href="#deploy" class="hover:text-zinc-100 transition">Deploy</a></li>
+                        <li><a href="#mcp" class="hover:text-zinc-100 transition">MCP Server</a></li>
+                        <li><a href="#faq" class="hover:text-zinc-100 transition">FAQ</a></li>
+                    </ul>
+                </nav>
+
+                <div class="flex items-center gap-2.5">
+                    <a
+                        href="https://github.com/eastechs/magneto"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800 transition"
+                    >
+                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path
+                                d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
+                            />
+                        </svg>
+                        GitHub
+                    </a>
+                    <a
+                        href="#download"
+                        class="inline-flex items-center gap-1.5 rounded-lg bg-orange-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 shadow-sm shadow-orange-500/20 hover:bg-orange-300 transition"
+                    >
+                        Download
+                    </a>
+                </div>
+            </div>
+        </header>
+
+        <main id="top">
+            <!-- Hero -->
+            <section class="relative overflow-hidden border-b border-zinc-800/70">
+                <div
+                    aria-hidden="true"
+                    class="pointer-events-none absolute inset-x-0 -top-40 mx-auto h-96 max-w-4xl rounded-full bg-orange-500/15 blur-3xl"
+                ></div>
+
+                <div class="relative mx-auto max-w-6xl px-4 pt-16 pb-20 sm:px-6 sm:pt-24 lg:px-8">
+                    <div class="mx-auto max-w-3xl text-center">
+                        <a
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-400/10 px-3.5 py-1 text-xs font-medium text-orange-300 hover:bg-orange-400/15 transition"
+                        >
+                            <span class="h-1.5 w-1.5 rounded-full bg-orange-400" aria-hidden="true"></span>
+                            <span id="release-tag-badge">v0.1.0 · Open Source (MIT)</span>
+                        </a>
+
+                        <h1 class="mt-6 text-4xl font-bold tracking-tight text-zinc-50 sm:text-6xl">
+                            Your private, self-hosted
+                            <span
+                                class="bg-gradient-to-r from-orange-300 via-orange-400 to-amber-300 bg-clip-text text-transparent"
+                                >put.io</span
+                            >.
+                        </h1>
+
+                        <p class="mt-5 text-base leading-relaxed text-zinc-400 sm:text-lg">
+                            A single-binary download manager built with
+                            <strong class="font-medium text-zinc-200">Laravel for Go</strong>. Fetch magnets,
+                            <code class="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-sm text-zinc-200"
+                                >.torrent</code
+                            >
+                            files, direct URLs, and
+                            <code class="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-sm text-zinc-200"
+                                >yt-dlp</code
+                            >
+                            media inside an isolated local VM or a $5 cloud VPS — with native desktop apps and a
+                            built-in 23-tool MCP server.
+                        </p>
+
+                        <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+                            <a
+                                id="hero-download-btn"
+                                href="#download"
+                                class="inline-flex items-center gap-2 rounded-xl bg-orange-400 px-5 py-3 text-sm font-semibold text-zinc-950 shadow-lg shadow-orange-500/20 hover:bg-orange-300 transition"
+                            >
+                                <svg
+                                    class="h-4 w-4"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                    <polyline points="7 10 12 15 17 10" />
+                                    <line x1="12" y1="15" x2="12" y2="3" />
+                                </svg>
+                                <span id="hero-download-label">Download Desktop App</span>
+                            </a>
+                            <a
+                                href="#deploy"
+                                class="inline-flex items-center gap-2 rounded-xl border border-zinc-700/80 bg-zinc-900 px-5 py-3 text-sm font-medium text-zinc-100 hover:border-zinc-600 hover:bg-zinc-800 transition"
+                            >
+                                Deploy Server
+                            </a>
+                            <a
+                                href="https://github.com/eastechs/magneto"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-5 py-3 text-sm font-medium text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 transition"
+                            >
+                                View Source
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Hero Screenshot -->
+                    <figure class="mt-14">
+                        <div class="relative mx-auto max-w-5xl">
+                            <div
+                                aria-hidden="true"
+                                class="pointer-events-none absolute -inset-2 rounded-3xl bg-gradient-to-b from-orange-500/20 via-orange-400/5 to-transparent blur-2xl"
+                            ></div>
+                            <div
+                                class="relative overflow-hidden rounded-2xl border border-zinc-800/90 bg-zinc-900/60 shadow-2xl shadow-black/80 ring-1 ring-white/5"
+                            >
+                                <img
+                                    src="assets/magneto-screenshot.png"
+                                    alt="Magneto desktop application showing the dark file browser, left sidebar with storage usage and theme accents, and quick transfer actions"
+                                    width="2784"
+                                    height="1904"
+                                    fetchpriority="high"
+                                    class="block h-auto w-full"
+                                />
+                            </div>
+                        </div>
+                        <figcaption class="mt-4 text-center text-xs text-zinc-500">
+                            Magneto desktop running against an isolated local VM — built with Laravel for Go, Inertia
+                            v3, React 19, and Tailwind CSS v4.
+                        </figcaption>
+                    </figure>
+                </div>
+            </section>
+
+            <!-- Feature Grid -->
+            <section id="features" class="border-b border-zinc-800/70 py-20 sm:py-24">
+                <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+                    <div class="max-w-2xl">
+                        <p class="text-xs font-semibold uppercase tracking-widest text-orange-400">Capabilities</p>
+                        <h2 class="mt-2 text-3xl font-bold tracking-tight text-zinc-50 sm:text-4xl">
+                            Everything you love about put.io, running on hardware you control.
+                        </h2>
+                        <p class="mt-3 text-sm leading-relaxed text-zinc-400 sm:text-base">
+                            No monthly storage limits, no third-party servers seeing your library. One static Go binary
+                            packs the BitTorrent engine, HTTP/media fetcher, archive extractor, scanner, and web UI.
+                        </p>
+                    </div>
+
+                    <div class="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                        <article class="rounded-2xl border border-zinc-800/90 bg-zinc-900/50 p-6">
+                            <div
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-400/25 bg-orange-400/10 text-orange-300"
+                            >
+                                <svg
+                                    class="h-5 w-5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"
+                                    />
+                                    <path d="m5 8 4 4" />
+                                    <path d="m12 15 4 4" />
+                                </svg>
+                            </div>
+                            <h3 class="mt-4 text-base font-semibold text-zinc-100">Every Source, One Queue</h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">
+                                Paste <code class="font-mono text-xs text-zinc-300">magnet:</code> links, upload
+                                <code class="font-mono text-xs text-zinc-300">.torrent</code> files (with file selection
+                                &amp; sample/NFO skip), direct HTTP URLs (including redirects to torrents/magnets), or
+                                <code class="font-mono text-xs text-zinc-300">yt-dlp</code> video/audio pages.
+                            </p>
+                        </article>
+
+                        <article class="rounded-2xl border border-zinc-800/90 bg-zinc-900/50 p-6">
+                            <div
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300"
+                            >
+                                <svg
+                                    class="h-5 w-5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+                                    <path d="m9 12 2 2 4-4" />
+                                </svg>
+                            </div>
+                            <h3 class="mt-4 text-base font-semibold text-zinc-100">
+                                Threat Scanning &amp; Auto-Extract
+                            </h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">
+                                Scan downloads with <strong>ClamAV</strong>, <strong>VirusTotal</strong>, or
+                                <strong>Hybrid</strong> mode before automatically extracting
+                                <code class="font-mono text-xs text-zinc-300">.zip</code>,
+                                <code class="font-mono text-xs text-zinc-300">.tar.*</code>,
+                                <code class="font-mono text-xs text-zinc-300">.rar</code>, and
+                                <code class="font-mono text-xs text-zinc-300">.7z</code> archives with zip-slip
+                                protection.
+                            </p>
+                        </article>
+
+                        <article class="rounded-2xl border border-zinc-800/90 bg-zinc-900/50 p-6">
+                            <div
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-400/10 text-sky-300"
+                            >
+                                <svg
+                                    class="h-5 w-5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path d="M4 11a9 9 0 0 1 9 9" />
+                                    <path d="M4 4a16 16 0 0 1 16 16" />
+                                    <circle cx="5" cy="19" r="1" />
+                                </svg>
+                            </div>
+                            <h3 class="mt-4 text-base font-semibold text-zinc-100">RSS Automation</h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">
+                                Poll RSS 2.0, Atom, and YouTube feeds every 10 minutes with case-insensitive
+                                <code class="font-mono text-xs text-zinc-300">,</code> (OR) and
+                                <code class="font-mono text-xs text-zinc-300">&amp;</code> (AND) keyword filters,
+                                only-new mode, and automatic oldest-file pruning when disk space runs low.
+                            </p>
+                        </article>
+
+                        <article class="rounded-2xl border border-zinc-800/90 bg-zinc-900/50 p-6">
+                            <div
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-purple-400/25 bg-purple-400/10 text-purple-300"
+                            >
+                                <svg
+                                    class="h-5 w-5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"
+                                    />
+                                </svg>
+                            </div>
+                            <h3 class="mt-4 text-base font-semibold text-zinc-100">
+                                Vault, Streaming ZIPs &amp; Trash
+                            </h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">
+                                Preview video, audio, images, PDFs, and text right in the browser, share expiring signed
+                                links, stream multi-file selections as exact-size ZIPs, and recover deleted files from
+                                the 14-day Trash.
+                            </p>
+                        </article>
+
+                        <article class="rounded-2xl border border-zinc-800/90 bg-zinc-900/50 p-6">
+                            <div
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/25 bg-amber-400/10 text-amber-300"
+                            >
+                                <svg
+                                    class="h-5 w-5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <rect width="20" height="14" x="2" y="3" rx="2" />
+                                    <line x1="8" x2="16" y1="21" y2="21" />
+                                    <line x1="12" x2="12" y1="17" y2="21" />
+                                </svg>
+                            </div>
+                            <h3 class="mt-4 text-base font-semibold text-zinc-100">Native Desktop Experience</h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">
+                                Cross-platform Electron app for macOS, Windows, and Linux with native
+                                <code class="font-mono text-xs text-zinc-300">magnet:</code> &amp;
+                                <code class="font-mono text-xs text-zinc-300">.torrent</code> handling, live local
+                                download tray (speed, ETA, pause/resume), Dock/taskbar progress, and OS notifications.
+                            </p>
+                        </article>
+
+                        <article class="rounded-2xl border border-zinc-800/90 bg-zinc-900/50 p-6">
+                            <div
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-400/25 bg-rose-400/10 text-rose-300"
+                            >
+                                <svg
+                                    class="h-5 w-5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"
+                                    />
+                                    <path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06" />
+                                    <path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8" />
+                                </svg>
+                            </div>
+                            <h3 class="mt-4 text-base font-semibold text-zinc-100">Webhooks, API &amp; 10 Themes</h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">
+                                Fire HMAC-SHA256 signed completion webhooks (Discord &amp; Slack compatible), automate
+                                with personal <code class="font-mono text-xs text-zinc-300">mg_...</code> bearer tokens,
+                                and pick from 10 live accent palettes.
+                            </p>
+                        </article>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Downloads -->
+            <section id="download" class="border-b border-zinc-800/70 py-20 sm:py-24">
+                <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+                    <div class="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+                        <div class="max-w-xl">
+                            <p class="text-xs font-semibold uppercase tracking-widest text-orange-400">Downloads</p>
+                            <h2 class="mt-2 text-3xl font-bold tracking-tight text-zinc-50 sm:text-4xl">
+                                Native apps for macOS, Windows &amp; Linux.
+                            </h2>
+                            <p class="mt-3 text-sm text-zinc-400">
+                                Point the desktop app at a local VM (<code class="font-mono text-xs text-zinc-300"
+                                    >http://localhost:8000</code
+                                >) or any remote cloud / Tailscale server.
+                            </p>
+                        </div>
+
+                        <div
+                            role="tablist"
+                            aria-label="Download platform"
+                            class="inline-flex w-fit items-center rounded-xl border border-zinc-800 bg-zinc-900/90 p-1 text-xs"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                id="tab-macos"
+                                aria-controls="panel-macos"
+                                aria-selected="true"
+                                data-tab-group="downloads"
+                                data-tab="macos"
+                                class="rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            >
+                                macOS
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                id="tab-windows"
+                                aria-controls="panel-windows"
+                                aria-selected="false"
+                                data-tab-group="downloads"
+                                data-tab="windows"
+                                class="rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            >
+                                Windows
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                id="tab-linux"
+                                aria-controls="panel-linux"
+                                aria-selected="false"
+                                data-tab-group="downloads"
+                                data-tab="linux"
+                                class="rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            >
+                                Linux
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                id="tab-server"
+                                aria-controls="panel-server"
+                                aria-selected="false"
+                                data-tab-group="downloads"
+                                data-tab="server"
+                                class="rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            >
+                                Server Binary
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- macOS panel -->
+                    <div
+                        id="panel-macos"
+                        role="tabpanel"
+                        aria-labelledby="tab-macos"
+                        data-panel-group="downloads"
+                        data-panel="macos"
+                        class="mt-8 space-y-4"
+                    >
+                        <div class="grid gap-4 sm:grid-cols-2">
+                            <a
+                                data-release-asset="mac-arm64"
+                                href="https://github.com/eastechs/magneto/releases/latest"
+                                class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                            >
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-sm font-semibold text-zinc-100">macOS · Apple Silicon</span>
+                                        <span
+                                            class="rounded-full bg-orange-400/15 px-2 py-0.5 text-[11px] font-medium text-orange-300"
+                                            >arm64 .dmg</span
+                                        >
+                                    </div>
+                                    <p class="mt-1 text-xs text-zinc-400" data-asset-meta>M1 / M2 / M3 / M4 Macs</p>
+                                </div>
+                                <span
+                                    class="text-xs font-semibold text-orange-300 group-hover:translate-x-0.5 transition"
+                                    >Download →</span
+                                >
+                            </a>
+
+                            <a
+                                data-release-asset="mac-x64"
+                                href="https://github.com/eastechs/magneto/releases/latest"
+                                class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                            >
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-sm font-semibold text-zinc-100">macOS · Intel</span>
+                                        <span
+                                            class="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-300"
+                                            >x64 .dmg</span
+                                        >
+                                    </div>
+                                    <p class="mt-1 text-xs text-zinc-400" data-asset-meta>Intel-based Macs</p>
+                                </div>
+                                <span class="text-xs font-semibold text-zinc-300 group-hover:text-orange-300 transition"
+                                    >Download →</span
+                                >
+                            </a>
+                        </div>
+
+                        <div
+                            class="flex flex-col gap-3 rounded-xl border border-zinc-800/80 bg-zinc-900/40 px-4 py-3 text-xs text-zinc-400 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                            <span>
+                                CI builds are unsigned. If macOS Gatekeeper prompts on first launch, run:
+                                <code
+                                    id="mac-gatekeeper-cmd"
+                                    class="ml-1 rounded bg-zinc-950 px-2 py-0.5 font-mono text-zinc-200"
+                                    >xattr -cr /Applications/Magneto.app</code
+                                >
+                            </span>
+                            <button
+                                type="button"
+                                data-copy-target="mac-gatekeeper-cmd"
+                                class="w-fit shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
+                            >
+                                Copy
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Windows panel -->
+                    <div
+                        id="panel-windows"
+                        role="tabpanel"
+                        aria-labelledby="tab-windows"
+                        data-panel-group="downloads"
+                        data-panel="windows"
+                        hidden
+                        class="mt-8 grid gap-4 sm:grid-cols-2"
+                    >
+                        <a
+                            data-release-asset="win-setup"
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                        >
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-semibold text-zinc-100">Windows Installer</span>
+                                    <span
+                                        class="rounded-full bg-orange-400/15 px-2 py-0.5 text-[11px] font-medium text-orange-300"
+                                        >x64 + arm64 .exe</span
+                                    >
+                                </div>
+                                <p class="mt-1 text-xs text-zinc-400" data-asset-meta>
+                                    NSIS installer with magnet: &amp; .torrent associations
+                                </p>
+                            </div>
+                            <span class="text-xs font-semibold text-orange-300">Download →</span>
+                        </a>
+
+                        <a
+                            data-release-asset="win-portable"
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                        >
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-semibold text-zinc-100">Windows Portable</span>
+                                    <span
+                                        class="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-300"
+                                        >x64 .exe</span
+                                    >
+                                </div>
+                                <p class="mt-1 text-xs text-zinc-400" data-asset-meta>
+                                    Standalone executable, no installation required
+                                </p>
+                            </div>
+                            <span class="text-xs font-semibold text-zinc-300 group-hover:text-orange-300 transition"
+                                >Download →</span
+                            >
+                        </a>
+                    </div>
+
+                    <!-- Linux panel -->
+                    <div
+                        id="panel-linux"
+                        role="tabpanel"
+                        aria-labelledby="tab-linux"
+                        data-panel-group="downloads"
+                        data-panel="linux"
+                        hidden
+                        class="mt-8 grid gap-4 sm:grid-cols-2"
+                    >
+                        <a
+                            data-release-asset="linux-appimage-x64"
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                        >
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-semibold text-zinc-100">Linux AppImage (x86_64)</span>
+                                    <span
+                                        class="rounded-full bg-orange-400/15 px-2 py-0.5 text-[11px] font-medium text-orange-300"
+                                        >.AppImage</span
+                                    >
+                                </div>
+                                <p class="mt-1 text-xs text-zinc-400" data-asset-meta>Universal Linux desktop bundle</p>
+                            </div>
+                            <span class="text-xs font-semibold text-orange-300">Download →</span>
+                        </a>
+
+                        <a
+                            data-release-asset="linux-deb-amd64"
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                        >
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-semibold text-zinc-100">Debian / Ubuntu (amd64)</span>
+                                    <span
+                                        class="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-300"
+                                        >.deb</span
+                                    >
+                                </div>
+                                <p class="mt-1 text-xs text-zinc-400" data-asset-meta>
+                                    Registers desktop &amp; MIME handlers
+                                </p>
+                            </div>
+                            <span class="text-xs font-semibold text-zinc-300 group-hover:text-orange-300 transition"
+                                >Download →</span
+                            >
+                        </a>
+
+                        <a
+                            data-release-asset="linux-appimage-arm64"
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                        >
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-semibold text-zinc-100">Linux AppImage (arm64)</span>
+                                    <span
+                                        class="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-300"
+                                        >.AppImage</span
+                                    >
+                                </div>
+                                <p class="mt-1 text-xs text-zinc-400" data-asset-meta>ARM64 Linux desktops</p>
+                            </div>
+                            <span class="text-xs font-semibold text-zinc-300 group-hover:text-orange-300 transition"
+                                >Download →</span
+                            >
+                        </a>
+
+                        <a
+                            data-release-asset="linux-deb-arm64"
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                        >
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-semibold text-zinc-100">Debian / Ubuntu (arm64)</span>
+                                    <span
+                                        class="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-300"
+                                        >.deb</span
+                                    >
+                                </div>
+                                <p class="mt-1 text-xs text-zinc-400" data-asset-meta>ARM64 Debian / Ubuntu</p>
+                            </div>
+                            <span class="text-xs font-semibold text-zinc-300 group-hover:text-orange-300 transition"
+                                >Download →</span
+                            >
+                        </a>
+                    </div>
+
+                    <!-- Server Binary panel -->
+                    <div
+                        id="panel-server"
+                        role="tabpanel"
+                        aria-labelledby="tab-server"
+                        data-panel-group="downloads"
+                        data-panel="server"
+                        hidden
+                        class="mt-8 grid gap-4 sm:grid-cols-2"
+                    >
+                        <a
+                            data-release-asset="server-amd64"
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                        >
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-semibold text-zinc-100">Linux Server (amd64)</span>
+                                    <span
+                                        class="rounded-full bg-orange-400/15 px-2 py-0.5 text-[11px] font-medium text-orange-300"
+                                        >.tar.gz</span
+                                    >
+                                </div>
+                                <p class="mt-1 text-xs text-zinc-400" data-asset-meta>
+                                    Static binary + frontend + systemd units
+                                </p>
+                            </div>
+                            <span class="text-xs font-semibold text-orange-300">Download →</span>
+                        </a>
+
+                        <a
+                            data-release-asset="server-arm64"
+                            href="https://github.com/eastechs/magneto/releases/latest"
+                            class="group flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 hover:border-orange-400/50 hover:bg-zinc-900 transition"
+                        >
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-semibold text-zinc-100">Linux Server (arm64)</span>
+                                    <span
+                                        class="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-300"
+                                        >.tar.gz</span
+                                    >
+                                </div>
+                                <p class="mt-1 text-xs text-zinc-400" data-asset-meta>
+                                    Hetzner CAX, Graviton, Apple Silicon VMs
+                                </p>
+                            </div>
+                            <span class="text-xs font-semibold text-zinc-300 group-hover:text-orange-300 transition"
+                                >Download →</span
+                            >
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Deploy Anywhere -->
+            <section id="deploy" class="border-b border-zinc-800/70 py-20 sm:py-24">
+                <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+                    <div class="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+                        <div class="max-w-xl">
+                            <p class="text-xs font-semibold uppercase tracking-widest text-orange-400">Self-Hosting</p>
+                            <h2 class="mt-2 text-3xl font-bold tracking-tight text-zinc-50 sm:text-4xl">
+                                Deploy in one command.
+                            </h2>
+                            <p class="mt-3 text-sm text-zinc-400">
+                                Run Magneto on a $5 cloud VPS with hardened systemd units, inside an isolated VMPal VM
+                                on your Mac, or locally during development.
+                            </p>
+                        </div>
+
+                        <div
+                            role="tablist"
+                            aria-label="Deployment method"
+                            class="inline-flex w-fit items-center rounded-xl border border-zinc-800 bg-zinc-900/90 p-1 text-xs"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                id="tab-vps"
+                                aria-controls="panel-vps"
+                                aria-selected="true"
+                                data-tab-group="deploy"
+                                data-tab="vps"
+                                class="rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            >
+                                Cloud VPS
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                id="tab-vmpal"
+                                aria-controls="panel-vmpal"
+                                aria-selected="false"
+                                data-tab-group="deploy"
+                                data-tab="vmpal"
+                                class="rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            >
+                                Local VM (VMPal)
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                id="tab-local"
+                                aria-controls="panel-local"
+                                aria-selected="false"
+                                data-tab-group="deploy"
+                                data-tab="local"
+                                class="rounded-lg px-3.5 py-2 transition cursor-pointer"
+                            >
+                                Local Dev
+                            </button>
+                        </div>
+                    </div>
+
+                    <div
+                        id="panel-vps"
+                        role="tabpanel"
+                        aria-labelledby="tab-vps"
+                        data-panel-group="deploy"
+                        data-panel="vps"
+                        class="mt-8 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 sm:p-6"
+                    >
+                        <div class="flex items-center justify-between gap-3">
+                            <h3 id="deploy-vps-title" class="text-sm font-semibold text-zinc-100">
+                                One-command Ubuntu / Debian VPS deploy
+                            </h3>
+                            <button
+                                type="button"
+                                data-copy-target="deploy-vps-code"
+                                class="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
+                            >
+                                Copy
+                            </button>
+                        </div>
+                        <p class="mt-1.5 text-xs text-zinc-400">
+                            Cross-compiles a static Go binary, ships frontend assets, creates an unprivileged
+                            <code class="font-mono text-zinc-300">magneto</code> user, and installs hardened systemd
+                            units with automatic SQLite migrations.
+                        </p>
+                        <pre
+                            role="region"
+                            aria-labelledby="deploy-vps-title"
+                            tabindex="0"
+                            class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
+                        ><code id="deploy-vps-code">git clone https://github.com/eastechs/magneto.git
+cd magneto
+
+# x86_64 VPS (DigitalOcean, Linode, Vultr, EC2)
+ARCH=amd64 ./deploy/deploy-vm.sh root@&lt;server-ip&gt;
+
+# ARM64 VPS (Hetzner CAX, AWS Graviton)
+ARCH=arm64 ./deploy/deploy-vm.sh ubuntu@&lt;server-ip&gt;</code></pre>
+                    </div>
+
+                    <div
+                        id="panel-vmpal"
+                        role="tabpanel"
+                        aria-labelledby="tab-vmpal"
+                        data-panel-group="deploy"
+                        data-panel="vmpal"
+                        hidden
+                        class="mt-8 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 sm:p-6"
+                    >
+                        <div class="flex items-center justify-between gap-3">
+                            <h3 id="deploy-vmpal-title" class="text-sm font-semibold text-zinc-100">
+                                Isolated local Linux VM via VMPal Agent OS (macOS)
+                            </h3>
+                            <button
+                                type="button"
+                                data-copy-target="deploy-vmpal-code"
+                                class="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
+                            >
+                                Copy
+                            </button>
+                        </div>
+                        <p class="mt-1.5 text-xs text-zinc-400">
+                            Zero access to your Mac's filesystem or LAN — reachable strictly over forwarded
+                            <code class="font-mono text-zinc-300">localhost:8000</code>, with background VM auto-start
+                            built right into <code class="font-mono text-zinc-300">Magneto.app</code>.
+                        </p>
+                        <pre
+                            role="region"
+                            aria-labelledby="deploy-vmpal-title"
+                            tabindex="0"
+                            class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
+                        ><code id="deploy-vmpal-code"># 1. Create an Agent OS (ubuntu:26.04) VM in VMPal with port 8000 forwarded
+# 2. Unpack magneto-server-linux-arm64.tar.gz into /opt/magneto
+# 3. Set VMPal startCommand to supervise clamd, web, worker, and scheduler:
+/opt/magneto/start-agentos.sh</code></pre>
+                    </div>
+
+                    <div
+                        id="panel-local"
+                        role="tabpanel"
+                        aria-labelledby="tab-local"
+                        data-panel-group="deploy"
+                        data-panel="local"
+                        hidden
+                        class="mt-8 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 sm:p-6"
+                    >
+                        <div class="flex items-center justify-between gap-3">
+                            <h3 id="deploy-local-title" class="text-sm font-semibold text-zinc-100">
+                                Run from source (Go 1.27+ &amp; Node.js 22+)
+                            </h3>
+                            <button
+                                type="button"
+                                data-copy-target="deploy-local-code"
+                                class="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
+                            >
+                                Copy
+                            </button>
+                        </div>
+                        <p class="mt-1.5 text-xs text-zinc-400">
+                            Starts the Go web server with hot reload, background queue worker, and Vite+ dev server
+                            together. First visit creates the single owner account and locks registration automatically.
+                        </p>
+                        <pre
+                            role="region"
+                            aria-labelledby="deploy-local-title"
+                            tabindex="0"
+                            class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
+                        ><code id="deploy-local-code">git clone https://github.com/eastechs/magneto.git
+cd magneto
+cp .env.example .env
+go run . migrate
+npm install
+npm run dev</code></pre>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Built-in MCP Server -->
+            <section id="mcp" class="border-b border-zinc-800/70 py-20 sm:py-24">
+                <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+                    <div class="grid items-start gap-10 lg:grid-cols-2">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-widest text-orange-400">
+                                AI Agents · Model Context Protocol
+                            </p>
+                            <h2 class="mt-2 text-3xl font-bold tracking-tight text-zinc-50 sm:text-4xl">
+                                Built-in 23-tool MCP server.
+                            </h2>
+                            <p class="mt-4 text-sm leading-relaxed text-zinc-400 sm:text-base">
+                                Magneto Desktop ships with a loopback-only Streamable HTTP MCP server (<code
+                                    class="font-mono text-xs text-zinc-200"
+                                    >http://127.0.0.1:42070/mcp</code
+                                >) and a headless <code class="font-mono text-xs text-zinc-200">--mcp</code> stdio
+                                transport. Let Claude, Cursor, or Antigravity queue transfers, search your vault, create
+                                share links, or manage RSS feeds.
+                            </p>
+
+                            <ul class="mt-6 grid grid-cols-2 gap-2.5 text-xs text-zinc-300">
+                                <li class="rounded-xl border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                                    <strong class="block text-zinc-100">Transfers (6 tools)</strong>
+                                    <span class="text-zinc-400">List, add, retry, rescan, cancel, clear</span>
+                                </li>
+                                <li class="rounded-xl border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                                    <strong class="block text-zinc-100">Files &amp; Vault (8 tools)</strong>
+                                    <span class="text-zinc-400">Browse, search, move, rename, extract, share</span>
+                                </li>
+                                <li class="rounded-xl border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                                    <strong class="block text-zinc-100">RSS Automation (5 tools)</strong>
+                                    <span class="text-zinc-400">List, subscribe, check now, pause, delete</span>
+                                </li>
+                                <li class="rounded-xl border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                                    <strong class="block text-zinc-100">Trash &amp; Health (4 tools)</strong>
+                                    <span class="text-zinc-400">Status, list trash, restore, empty trash</span>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <div class="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 sm:p-6">
+                            <div class="flex items-center justify-between gap-3">
+                                <h3 id="mcp-config-title" class="text-sm font-semibold text-zinc-100">
+                                    MCP Client Config (Streamable HTTP)
+                                </h3>
+                                <button
+                                    type="button"
+                                    data-copy-target="mcp-config-code"
+                                    class="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
+                                >
+                                    Copy
+                                </button>
+                            </div>
+                            <p class="mt-1.5 text-xs text-zinc-400">
+                                Generate a token under <strong>Settings → API Token</strong>, click
+                                <strong>Use for Desktop MCP</strong>, and paste into your AI client:
+                            </p>
+                            <pre
+                                role="region"
+                                aria-labelledby="mcp-config-title"
+                                tabindex="0"
+                                class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
+                            ><code id="mcp-config-code">{
+  "mcpServers": {
+    "magneto": {
+      "url": "http://127.0.0.1:42070/mcp"
+    }
+  }
+}</code></pre>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- FAQ -->
+            <section id="faq" aria-labelledby="faq-heading" class="py-20 sm:py-24">
+                <div class="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+                    <div class="text-center">
+                        <p class="text-xs font-semibold uppercase tracking-widest text-orange-400">FAQ</p>
+                        <h2 id="faq-heading" class="mt-2 text-3xl font-bold tracking-tight text-zinc-50">
+                            Common questions
+                        </h2>
+                    </div>
+
+                    <div class="mt-10 space-y-3">
+                        <details
+                            name="faq"
+                            open
+                            class="group rounded-2xl border border-zinc-800 bg-zinc-900/50 px-5 py-4 open:border-zinc-700"
+                        >
+                            <summary
+                                class="flex cursor-pointer list-none items-center justify-between gap-4 rounded-lg text-sm font-semibold text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/70 [&::-webkit-details-marker]:hidden"
+                            >
+                                <span>Does Magneto seed torrents after finishing?</span>
+                                <span
+                                    aria-hidden="true"
+                                    class="text-zinc-500 transition group-open:rotate-45 text-lg leading-none"
+                                    >+</span
+                                >
+                            </summary>
+                            <p class="mt-3 text-sm leading-relaxed text-zinc-400">
+                                No by default (<code class="font-mono text-xs text-zinc-300"
+                                    >MAGNETO_ALLOW_SEEDING=false</code
+                                >). Downloads stage inside a hidden directory and drop immediately once 100% complete
+                                before moving cleanly into your Files vault. Set it to
+                                <code class="font-mono text-xs text-zinc-300">true</code> in
+                                <code class="font-mono text-xs text-zinc-300">.env</code> if you want to seed.
+                            </p>
+                        </details>
+
+                        <details
+                            name="faq"
+                            class="group rounded-2xl border border-zinc-800 bg-zinc-900/50 px-5 py-4 open:border-zinc-700"
+                        >
+                            <summary
+                                class="flex cursor-pointer list-none items-center justify-between gap-4 rounded-lg text-sm font-semibold text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/70 [&::-webkit-details-marker]:hidden"
+                            >
+                                <span>How is Magneto secured when self-hosted?</span>
+                                <span
+                                    aria-hidden="true"
+                                    class="text-zinc-500 transition group-open:rotate-45 text-lg leading-none"
+                                    >+</span
+                                >
+                            </summary>
+                            <p class="mt-3 text-sm leading-relaxed text-zinc-400">
+                                Magneto is single-user by design: the very first visit creates your owner account and
+                                permanently locks public registration. All file paths are jailed inside the vault root
+                                with symlink-escape and zip-slip guardrails, systemd units run unprivileged with
+                                <code class="font-mono text-xs text-zinc-300">ProtectSystem=strict</code>, and ClamAV /
+                                VirusTotal quarantine threats automatically before extraction.
+                            </p>
+                        </details>
+
+                        <details
+                            name="faq"
+                            class="group rounded-2xl border border-zinc-800 bg-zinc-900/50 px-5 py-4 open:border-zinc-700"
+                        >
+                            <summary
+                                class="flex cursor-pointer list-none items-center justify-between gap-4 rounded-lg text-sm font-semibold text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/70 [&::-webkit-details-marker]:hidden"
+                            >
+                                <span>Do I need the desktop app to use Magneto?</span>
+                                <span
+                                    aria-hidden="true"
+                                    class="text-zinc-500 transition group-open:rotate-45 text-lg leading-none"
+                                    >+</span
+                                >
+                            </summary>
+                            <p class="mt-3 text-sm leading-relaxed text-zinc-400">
+                                Not at all! Magneto is a full web application that works in any desktop or mobile
+                                browser. The optional Electron wrapper adds native
+                                <code class="font-mono text-xs text-zinc-300">magnet:</code> /
+                                <code class="font-mono text-xs text-zinc-300">.torrent</code> OS handlers, a live local
+                                download tray, VMPal auto-start, and the embedded MCP server.
+                            </p>
+                        </details>
+
+                        <details
+                            name="faq"
+                            class="group rounded-2xl border border-zinc-800 bg-zinc-900/50 px-5 py-4 open:border-zinc-700"
+                        >
+                            <summary
+                                class="flex cursor-pointer list-none items-center justify-between gap-4 rounded-lg text-sm font-semibold text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/70 [&::-webkit-details-marker]:hidden"
+                            >
+                                <span>Which databases are supported?</span>
+                                <span
+                                    aria-hidden="true"
+                                    class="text-zinc-500 transition group-open:rotate-45 text-lg leading-none"
+                                    >+</span
+                                >
+                            </summary>
+                            <p class="mt-3 text-sm leading-relaxed text-zinc-400">
+                                Magneto defaults to zero-config embedded <strong>SQLite</strong> (perfect for a single
+                                VM or VPS), and supports <strong>PostgreSQL</strong> out of the box by changing
+                                <code class="font-mono text-xs text-zinc-300">DATABASE_URL</code> in
+                                <code class="font-mono text-xs text-zinc-300">.env</code>.
+                            </p>
+                        </details>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Footer -->
+        <footer class="border-t border-zinc-800/80 py-10">
+            <div
+                class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-zinc-500 sm:flex-row sm:px-6 lg:px-8"
+            >
+                <div class="flex items-center gap-2.5">
+                    <img src="assets/icon.png" alt="" width="20" height="20" loading="lazy" class="h-5 w-5 rounded" />
+                    <span>© 2026 Eastechs, Inc. Released under the MIT License.</span>
+                </div>
+                <div class="flex items-center gap-5">
+                    <a
+                        href="https://github.com/eastechs/magneto"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="hover:text-zinc-200 transition"
+                        >GitHub</a
+                    >
+                    <a
+                        href="https://github.com/eastechs/magneto/releases"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="hover:text-zinc-200 transition"
+                        >Releases</a
+                    >
+                    <a
+                        href="https://github.com/eastechs/magneto/issues"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="hover:text-zinc-200 transition"
+                        >Issues</a
+                    >
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>
