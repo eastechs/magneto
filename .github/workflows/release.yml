@@ -41,10 +41,10 @@ jobs:
 
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
                   node-version: 22
                   cache: npm
@@ -79,7 +79,7 @@ jobs:
               run: ${{ matrix.build_cmd }}
 
             - name: Upload desktop artifacts
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: magneto-desktop-${{ matrix.os_name }}
                   path: ${{ matrix.artifact_paths }}
@@ -90,15 +90,15 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup Go
-              uses: actions/setup-go@v5
+              uses: actions/setup-go@v7
               with:
                   go-version-file: go.mod
 
             - name: Setup Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
                   node-version: 22
                   cache: npm
@@ -126,7 +126,7 @@ jobs:
                   done
 
             - name: Upload server bundles
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: magneto-server-linux
                   path: release-server/*.tar.gz
@@ -141,7 +141,7 @@ jobs:
             contents: write
         steps:
             - name: Download all build artifacts
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   path: release-assets
                   merge-multiple: true
