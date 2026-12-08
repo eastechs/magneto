@@ -103,12 +103,23 @@ func (e *MagnetoEngine) downloadMedia(ctx context.Context, req Request, onProgre
 		return Result{}, err
 	}
 
+	downloadsDir, err := e.vault.InternalDir(".magneto-downloads")
+	if err != nil {
+		return Result{}, err
+	}
+	stageDir, err := os.MkdirTemp(downloadsDir, fmt.Sprintf("ytdlp-%d-", req.TransferID))
+	if err != nil {
+		return Result{}, fmt.Errorf("create yt-dlp staging dir: %w", err)
+	}
+	defer os.RemoveAll(stageDir)
+
 	args := []string{
 		"--newline",
 		"--no-playlist",
 		"--restrict-filenames",
 		"--no-color",
-		"--paths", absDestDir,
+		"--paths", "temp:" + stageDir,
+		"--paths", "home:" + absDestDir,
 		"--output", "%(title).140s [%(id)s].%(ext)s",
 		"--progress-template", "download:MAGNETO_PROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s",
 		"--print", "after_move:MAGNETO_FILE|%(filepath)s",

@@ -73,14 +73,22 @@ func TestDownloadMediaExecutesYtdlpAndCapturesOutput(t *testing.T) {
 	script := `#!/bin/sh
 printf '%s\n' "$@" > ` + argsLog + `
 dest=""
+tempdir=""
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "--paths" ]; then
-    dest="$2"
+    case "$2" in
+      home:*) dest="${2#home:}" ;;
+      temp:*) tempdir="${2#temp:}" ;;
+      *) dest="$2" ;;
+    esac
     shift 2
     continue
   fi
   shift
 done
+if [ -n "$tempdir" ]; then
+  printf 'partial-data' > "$tempdir/leftover.webm.part"
+fi
 outfile="$dest/Sample_Clip_[abc123].mp3"
 printf 'fake-audio-payload' > "$outfile"
 echo "MAGNETO_PROG|18|18|18|1024"
@@ -129,9 +137,22 @@ echo "MAGNETO_FILE|$outfile"
 		t.Fatalf("read args log: %v", err)
 	}
 	argStr := string(rawArgs)
-	for _, want := range []string{"--audio-format\nmp3", "--limit-rate\n500K", "https://www.youtube.com/watch?v=abc123"} {
+	for _, want := range []string{"--paths\ntemp:", "--paths\nhome:", "--audio-format\nmp3", "--limit-rate\n500K", "https://www.youtube.com/watch?v=abc123"} {
 		if !strings.Contains(argStr, want) {
 			t.Fatalf("expected fake yt-dlp args to contain %q, got:\n%s", want, argStr)
 		}
+	}
+
+	// Staging temp dir must be cleaned up so no .part files linger...
+	downloadsDir, err := v.InternalDir(".magneto-downloads")
+	if err != nil {
+		t.Fatalf("InternalDir: %v", err)
+	}
+	leftovers, err := os.ReadDir(downloadsDir)
+	if err != nil {
+		t.Fatalf("ReadDir staging: %v", err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("expected staging dir to be cleaned up, found %d entries", len(leftovers))
 	}
 }

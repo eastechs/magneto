@@ -7,7 +7,7 @@ set -euo pipefail
 APP_DIR="/opt/magneto"
 DATA_DIR="/var/lib/magneto"
 LOG_DIR="$DATA_DIR/logs"
-RUN_DIR="$DATA_DIR/run"
+RUN_DIR="/run/magneto"
 
 mkdir -p "$DATA_DIR/vault" "$LOG_DIR" "$RUN_DIR"
 
@@ -33,10 +33,20 @@ su -s /bin/sh magneto -c "cd '$APP_DIR' && '$APP_DIR/magneto' migrate --force" >
 
 start_supervised() {
     local name="$1"
-    local cmd="$2"
+    local match="$2"
+    local cmd="$3"
     local pidfile="$RUN_DIR/${name}.pid"
 
-    if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+    if [ -f "$pidfile" ]; then
+        local existing_pid
+        existing_pid="$(cat "$pidfile" 2>/dev/null || true)"
+        if [ -n "$existing_pid" ] && kill -0 "$existing_pid" 2>/dev/null && tr '\0' ' ' < "/proc/${existing_pid}/cmdline" 2>/dev/null | grep -qF "$match"; then
+            return 0
+        fi
+        rm -f "$pidfile"
+    fi
+
+    if pgrep -f "$match" >/dev/null 2>&1; then
         return 0
     fi
 
@@ -49,8 +59,8 @@ start_supervised() {
     echo $! > "$pidfile"
 }
 
-start_supervised "web" "$APP_DIR/magneto serve"
-start_supervised "worker" "$APP_DIR/magneto queue:work --concurrency 3"
-start_supervised "scheduler" "while true; do '$APP_DIR/magneto' schedule:run; sleep 60; done"
+start_supervised "web" "magneto serve" "$APP_DIR/magneto serve"
+start_supervised "worker" "magneto queue:work" "$APP_DIR/magneto queue:work --concurrency 3"
+start_supervised "scheduler" "schedule:run" "while true; do '$APP_DIR/magneto' schedule:run; sleep 60; done"
 
 echo "Magneto services started (logs in $LOG_DIR)."

@@ -128,11 +128,16 @@ sudo sed -i 's|^APP_URL=.*|APP_URL=https://magneto.example.com|' /opt/magneto/.e
 sudo systemctl restart magneto-web magneto-worker
 ```
 
-### 3. Optional: Install `yt-dlp`, `ffmpeg`, and ClamAV
+### 3. Optional: Install `yt-dlp`, `ffmpeg`, `deno`, and ClamAV
 
 ```bash
-# Video/audio downloads (yt-dlp + ffmpeg)
-sudo apt update && sudo apt install -y ffmpeg yt-dlp
+# Video/audio downloads (ffmpeg + latest upstream yt-dlp + deno JS runtime for YouTube)
+sudo apt update && sudo apt install -y ffmpeg unzip
+ARCH=$(uname -m) # x86_64 or aarch64
+sudo curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux$([ "$ARCH" = "aarch64" ] && echo _aarch64)" -o /usr/local/bin/yt-dlp
+sudo chmod 0755 /usr/local/bin/yt-dlp
+curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-${ARCH}-unknown-linux-gnu.zip" -o /tmp/deno.zip
+sudo unzip -o /tmp/deno.zip deno -d /usr/local/bin && sudo chmod 0755 /usr/local/bin/deno && rm -f /tmp/deno.zip
 
 # Malware scanning (ClamAV daemon — 4 GB RAM recommended)
 sudo apt install -y clamav-daemon
