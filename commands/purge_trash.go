@@ -33,7 +33,9 @@ func (*PurgeTrash) Run(ctx context.Context, c *console.Console) error {
 		if item.ExpiresAt.After(now) {
 			continue
 		}
-		_ = svc.Vault.DeleteFromTrash(item.TrashKey)
+		if err := svc.Vault.DeleteFromTrash(item.TrashKey); err != nil {
+			return err
+		}
 		if err := model.Delete(ctx, item); err != nil {
 			return err
 		}

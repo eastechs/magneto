@@ -223,3 +223,56 @@ func createZip(t *testing.T, dstPath string, files map[string]string) {
 		t.Fatal(err)
 	}
 }
+
+func TestConcurrentExtractionsKeepIndependentDirectories(t *testing.T) {
+	v := vault.New(t.TempDir())
+	root, err := v.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	createZip(t, filepath.Join(root, "bundle.zip"), map[string]string{"note.txt": "ok"})
+
+	results := make(chan string, 6)
+	for range cap(results) {
+		go func() {
+			dir, err := v.ExtractArchive(t.Context(), "bundle.zip")
+			if err != nil {
+				t.Error(err)
+			}
+			results <- dir
+		}()
+	}
+	seen := make(map[string]bool)
+	for range cap(results) {
+		dir := <-results
+		if seen[dir] {
+			t.Fatalf("reused output directory %q", dir)
+		}
+		seen[dir] = true
+		body, err := os.ReadFile(filepath.Join(root, dir, "note.txt"))
+		if err != nil || string(body) != "ok" {
+			t.Fatalf("incomplete extraction %q: %v", dir, err)
+		}
+	}
+}
+
+func TestInternalStorageIsNotReachableViaAliases(t *testing.T) {
+	v := vault.New(t.TempDir())
+	root, err := v.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	internal, err := v.InternalDir(".magneto-trash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(internal, filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := v.Resolve("alias/new.txt"); err == nil {
+		t.Fatal("accepted alias into internal storage")
+	}
+	if _, _, err := v.Resolve(".MAGNETO-TRASH"); err == nil {
+		t.Fatal("accepted case variant of internal storage")
+	}
+}

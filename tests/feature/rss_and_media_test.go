@@ -274,3 +274,34 @@ func itoa64(v int64) string {
 	}
 	return string(buf[i:])
 }
+
+func TestOverlappingFeedChecksQueueAnItemOnce(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	queued := queuetest.New(client)
+	svc := services.From(client.Context())
+	const feedURL = "https://fixture.test/feed"
+	const itemURL = "https://fixture.test/file.torrent"
+	svc.RSS.HTTP = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() == feedURL {
+			return xmlResponse("<rss><channel><item><guid>item-1</guid><link>" + itemURL + "</link></item></channel></rss>"), nil
+		}
+		if req.URL.String() != itemURL {
+			t.Fatalf("unexpected URL %s", req.URL)
+		}
+		// Another poll claimed this item while torrent metadata was being fetched.
+		feed, err := model.Query[models.RSSFeed]().First(client.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = model.Create(client.Context(), &models.RSSSeenItem{RSSFeedID: feed.ID, GUID: "item-1", Link: itemURL, Status: "queued"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	client.ActingAs(&user).Post("/rss", url.Values{"name": {"Collision test"}, "url": {feedURL}}).AssertRedirect("/rss")
+	queued.AssertNothingPushed()
+	client.AssertDatabaseCount("transfers", 0)
+	client.AssertDatabaseCount("rss_seen_items", 1)
+}

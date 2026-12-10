@@ -92,7 +92,6 @@ func (c *ClamAV) Scan(ctx context.Context, absPath string) (Result, error) {
 		}
 	}
 
-	var threats []string
 	var scannedCount int
 	var skippedLarge int
 	for _, filePath := range files {
@@ -117,17 +116,9 @@ func (c *ClamAV) Scan(ctx context.Context, absPath string) (Result, error) {
 		}
 		scannedCount++
 		if threat != "" {
-			threats = append(threats, fmt.Sprintf("%s: %s", filepath.Base(filePath), threat))
+			detail := fmt.Sprintf("%s: %s", filepath.Base(filePath), threat)
+			return Result{Status: StatusInfected, Engine: c.Name(), Summary: detail, Threats: []string{detail}}, nil
 		}
-	}
-
-	if len(threats) > 0 {
-		return Result{
-			Status:  StatusInfected,
-			Engine:  c.Name(),
-			Summary: fmt.Sprintf("Detected %d threat(s): %s", len(threats), strings.Join(threats, "; ")),
-			Threats: threats,
-		}, nil
 	}
 
 	if scannedCount == 0 && skippedLarge > 0 {
@@ -138,13 +129,15 @@ func (c *ClamAV) Scan(ctx context.Context, absPath string) (Result, error) {
 		}, nil
 	}
 
+	status := StatusClean
 	summary := fmt.Sprintf("Scanned %d file(s) with ClamAV; no threats found.", scannedCount)
 	if skippedLarge > 0 {
+		status = StatusSkipped
 		summary = fmt.Sprintf("Scanned %d file(s) with ClamAV (%d large file(s) over %d MB skipped); no threats found.", scannedCount, skippedLarge, c.maxStreamBytes/(1024*1024))
 	}
 
 	return Result{
-		Status:  StatusClean,
+		Status:  status,
 		Engine:  c.Name(),
 		Summary: summary,
 	}, nil

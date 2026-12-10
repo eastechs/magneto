@@ -176,6 +176,12 @@ func TestPostExtractionScanQuarantinesInfectedExtractedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, rel := range []string{"hidden.zip", "hidden"} {
+		if _, err := os.Stat(filepath.Join(svc.Vault.Root(), rel)); !os.IsNotExist(err) {
+			t.Fatalf("%s is still outside quarantine: %v", rel, err)
+		}
+	}
+	client.AssertDatabaseCount("quarantine_entries", 2)
 	if updated.Status != models.TransferQuarantined {
 		t.Fatalf("expected quarantined after extracted dir scan, got %s", updated.Status)
 	}
@@ -364,5 +370,53 @@ func writeTestZip(t *testing.T, dst string, entries map[string]string) {
 	}
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFailedScanKeepsArchiveAndStopsAutomaticExtraction(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	svc := services.From(client.Context())
+	root, err := svc.Vault.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "incoming.zip"
+	writeTestZip(t, filepath.Join(root, name), map[string]string{"note.txt": "hello"})
+	svc.Scanner = fakeScanner{result: scanner.Result{Status: scanner.StatusFailed, Summary: "scanner unavailable"}}
+	transfer := client.Create(factories.Transfer.State(func(_ *factory.Faker, tr *models.Transfer) {
+		tr.Status = models.TransferQueued
+		tr.UserID, tr.SourceType, tr.DestinationPath = user.ID, models.SourceUpload, &name
+		tr.AutoExtract, tr.DeleteArchiveAfterExtract = true, true
+	}))
+	client.Attempt(jobs.ProcessTransfer{TransferID: transfer.ID}).AssertSucceeded()
+	client.AssertDatabaseHas("transfers", db.Values{"id": transfer.ID, "status": models.TransferFailed, "scan_status": models.ScanFailed})
+	if _, err := os.Stat(filepath.Join(root, "incoming")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected extraction: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInconclusiveRescansKeepQuarantine(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	svc := services.From(client.Context())
+	name := "sample.bin"
+	root, err := svc.Vault.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, name), []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	transfer := client.Create(factories.Transfer.State(func(_ *factory.Faker, tr *models.Transfer) {
+		tr.UserID, tr.DestinationPath, tr.Status = user.ID, &name, models.TransferQuarantined
+	}))
+	for _, status := range []scanner.Status{scanner.StatusSkipped, scanner.StatusFailed} {
+		svc.Scanner = fakeScanner{result: scanner.Result{Status: status}}
+		client.ActingAs(&user).Post("/transfers/"+itoa64(transfer.ID)+"/scan", nil).AssertRedirect("/transfers")
+		client.AssertDatabaseHas("transfers", db.Values{"id": transfer.ID, "status": models.TransferQuarantined, "scan_status": string(status)})
 	}
 }

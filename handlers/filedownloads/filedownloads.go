@@ -8,6 +8,7 @@ import (
 
 	"go.laravel.com/web"
 
+	"app/handlers/vaultaccess"
 	"app/services"
 )
 
@@ -27,6 +28,10 @@ func Show(r *web.Request) *web.Response {
 	absPath, norm, err := services.From(r).Vault.Resolve(query.Path)
 	if err != nil || norm == "" {
 		return web.Abort(http.StatusBadRequest)
+	}
+
+	if denied := vaultaccess.CheckPending(r, norm); denied != nil {
+		return denied
 	}
 
 	info, err := os.Lstat(absPath)

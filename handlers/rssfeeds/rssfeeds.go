@@ -112,7 +112,9 @@ func Store(r *web.Request) *web.Response {
 	// Perform initial poll right away so "only new items" seeds immediately or matching items start right away...
 	created, pollErr := actions.PollRSSFeed(r, &feed)
 	for _, tr := range created {
-		_, _ = queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID})
+		if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID}); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	if strings.HasPrefix(r.URL.Path, "/api/") {

@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/handlers/vaultaccess"
 	"app/models"
 	"app/services"
 	"app/vault"
@@ -138,6 +139,10 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	svc := services.From(r)
+	if denied := vaultaccess.CheckPending(r, paths...); denied != nil {
+		return denied
+	}
+
 	user := models.CurrentUser(r)
 	useTrash := user != nil && user.TrashEnabled && !query.Permanent
 	var redirectParent string

@@ -232,3 +232,30 @@ func TestCompletionWebhookSignsPayloadAndTestEndpointDelivers(t *testing.T) {
 		t.Fatalf("expected /transfers/summary to include completed transfer, got %s", sumResp.Body)
 	}
 }
+
+func TestTrashDeletionPreservesRecordsOnStorageFailure(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	root, err := services.From(client.Context()).Vault.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("retained"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&user).Delete("/files?path=note.txt").AssertRedirect("/files")
+	item, err := model.Query[models.TrashItem]().First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, ".magneto-trash")
+	if err := os.Rename(dir, dir+"-backup"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&user).Delete("/trash/" + itoa64(item.ID)).AssertStatus(500)
+	client.ActingAs(&user).Post("/trash/empty", nil).AssertStatus(500)
+	client.AssertDatabaseHas("trash_items", db.Values{"id": item.ID})
+}

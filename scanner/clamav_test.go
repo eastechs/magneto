@@ -79,8 +79,8 @@ func TestClamAVSkipsOversizedFilesCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected clean scan with oversized file skipped, got error: %v", err)
 	}
-	if res.Status != StatusClean {
-		t.Fatalf("expected clean status when small files pass and large media skipped, got %s (%s)", res.Status, res.Summary)
+	if res.Status != StatusSkipped {
+		t.Fatalf("expected incomplete scan when small files pass and large media skipped, got %s (%s)", res.Status, res.Summary)
 	}
 
 	// Single oversized file returns StatusSkipped cleanly instead of failing...

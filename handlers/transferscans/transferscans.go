@@ -1,6 +1,7 @@
 package transferscans
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -30,17 +31,14 @@ func Store(r *web.Request) *web.Response {
 		return web.RedirectRoute("dashboard")
 	}
 
-	prevStatus := transfer.Status
-	if err := actions.ScanTransfer(r, &transfer); err != nil {
-		return web.Fail(err)
+	if transfer.IsActive() {
+		return web.Invalid("transfer", "Wait for this transfer to finish before scanning it.")
 	}
-
-	if transfer.ScanStatus == models.ScanInfected {
-		transfer.Status = models.TransferQuarantined
-	} else if prevStatus == models.TransferCompleted || prevStatus == models.TransferQuarantined {
-		transfer.Status = models.TransferCompleted
-	}
-	if err := model.Save(r, &transfer); err != nil {
+	if err := actions.RescanTransfer(r, &transfer); err != nil {
+		if errors.Is(err, actions.ErrReleaseConflict) {
+			inertia.Flash(r, "toast", err.Error())
+			return web.Invalid("transfer", err.Error())
+		}
 		return web.Fail(err)
 	}
 

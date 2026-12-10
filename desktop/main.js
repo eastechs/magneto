@@ -6,6 +6,8 @@ const path = require('node:path');
 const { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, shell, Tray } = require('electron');
 const { runStdioMcpServer, startHttpMcpServer } = require('./mcp');
 
+const { isServerPage, isSplashPage, serverDestination } = require('./trusted-pages');
+
 const IS_STDIO_MCP = process.argv.includes('--mcp');
 
 const DEFAULT_CONFIG = {
@@ -60,7 +62,9 @@ function loadConfig() {
     } catch {
         config = { ...DEFAULT_CONFIG };
     }
-    config.serverUrl = normalizeServerUrl(process.env.MAGNETO_URL || config.serverUrl) || DEFAULT_CONFIG.serverUrl;
+    const origin = normalizeServerUrl(process.env.MAGNETO_URL || config.serverUrl) || DEFAULT_CONFIG.serverUrl;
+    if (normalizeServerUrl(config.serverUrl) !== origin) config.apiToken = '';
+    config.serverUrl = origin;
     if (process.env.MAGNETO_API_TOKEN) {
         config.apiToken = process.env.MAGNETO_API_TOKEN.trim();
     }
@@ -217,7 +221,7 @@ function isOnMagnetoServer() {
         return false;
     }
     const current = mainWindow.webContents.getURL();
-    return current.startsWith(config.serverUrl);
+    return isServerPage(current, config.serverUrl);
 }
 
 function focusMainWindow() {
@@ -238,7 +242,7 @@ async function openServerOrSplash(targetPath = '/') {
     }
     const healthy = await probeHealth(config.serverUrl);
     if (healthy) {
-        const dest = new URL(targetPath, config.serverUrl).toString();
+        const dest = serverDestination(targetPath, config.serverUrl);
         await mainWindow.loadURL(dest);
     } else {
         await mainWindow.loadFile(path.join(__dirname, 'offline.html'));
@@ -299,7 +303,7 @@ function navigateTo(pathname) {
         return;
     }
     if (isOnMagnetoServer()) {
-        void mainWindow.loadURL(new URL(pathname, config.serverUrl).toString());
+        void mainWindow.loadURL(serverDestination(pathname, config.serverUrl));
     } else {
         void openServerOrSplash(pathname);
     }
@@ -355,7 +359,7 @@ function createWindow() {
     });
 
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-        if (url.startsWith(config.serverUrl)) {
+        if (isServerPage(url, config.serverUrl)) {
             return { action: 'allow' };
         }
         if (/^https?:\/\//i.test(url)) {
@@ -364,21 +368,23 @@ function createWindow() {
         return { action: 'deny' };
     });
 
-    mainWindow.webContents.on('will-navigate', (event, url) => {
-        if (url.startsWith(config.serverUrl) || url.startsWith('file://')) {
+    const guardNavigation = (event, url) => {
+        if (isServerPage(url, config.serverUrl) || isSplashPage(url)) {
             return;
         }
         event.preventDefault();
         if (/^https?:\/\//i.test(url)) {
             void shell.openExternal(url);
         }
-    });
+    };
+    mainWindow.webContents.on('will-navigate', guardNavigation);
+    mainWindow.webContents.on('will-redirect', guardNavigation);
 
     mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL) => {
         if (errorCode === -3) {
             return;
         }
-        if (validatedURL && validatedURL.startsWith(config.serverUrl)) {
+        if (validatedURL && isServerPage(validatedURL, config.serverUrl)) {
             void mainWindow.loadFile(path.join(__dirname, 'offline.html'));
         }
     });
@@ -539,7 +545,9 @@ function broadcastDownloadsNow() {
     if (!mainWindow || mainWindow.isDestroyed()) {
         return;
     }
-    mainWindow.webContents.send('magneto:downloads-changed', getDownloadSnapshot());
+    if (isOnMagnetoServer() || isSplashPage(mainWindow.webContents.getURL())) {
+        mainWindow.webContents.send('magneto:downloads-changed', getDownloadSnapshot());
+    }
 }
 
 function scheduleDownloadsBroadcast() {
@@ -729,8 +737,26 @@ function updateTrayMenu() {
     );
 }
 
+function isMainFrame(event) {
+    return (
+        mainWindow &&
+        !mainWindow.isDestroyed() &&
+        event.sender === mainWindow.webContents &&
+        event.senderFrame &&
+        event.senderFrame === mainWindow.webContents.mainFrame
+    );
+}
+
+function isTrustedSender(event) {
+    return (
+        isMainFrame(event) &&
+        (isServerPage(event.senderFrame.url, config.serverUrl) || isSplashPage(event.senderFrame.url))
+    );
+}
+
 // IPC Handlers
-ipcMain.on('magneto:set-active-count', (_event, count) => {
+ipcMain.on('magneto:set-active-count', (event, count) => {
+    if (!isTrustedSender(event)) return;
     const next = Math.max(0, Number(count) || 0);
     activeTransfersCount = next;
 
@@ -740,7 +766,8 @@ ipcMain.on('magneto:set-active-count', (_event, count) => {
     updateTrayMenu();
 });
 
-ipcMain.on('magneto:notify', (_event, payload) => {
+ipcMain.on('magneto:notify', (event, payload) => {
+    if (!isTrustedSender(event)) return;
     if (!Notification.isSupported()) {
         return;
     }
@@ -752,15 +779,18 @@ ipcMain.on('magneto:notify', (_event, payload) => {
     note.show();
 });
 
-ipcMain.on('magneto:open-server-settings', () => {
+ipcMain.on('magneto:open-server-settings', (event) => {
+    if (!isTrustedSender(event)) return;
     openDesktopSettings('settings');
 });
 
-ipcMain.on('magneto:open-mcp-settings', () => {
+ipcMain.on('magneto:open-mcp-settings', (event) => {
+    if (!isTrustedSender(event)) return;
     openDesktopSettings('mcp');
 });
 
-ipcMain.on('magneto:set-theme', (_event, theme) => {
+ipcMain.on('magneto:set-theme', (event, theme) => {
+    if (!isTrustedSender(event)) return;
     const clean = String(theme || '')
         .trim()
         .toLowerCase();
@@ -771,16 +801,14 @@ ipcMain.on('magneto:set-theme', (_event, theme) => {
 });
 
 ipcMain.handle('magneto:get-downloads', (event) => {
-    const senderUrl = event.senderFrame?.url || '';
-    if (!senderUrl.startsWith(config.serverUrl) && !senderUrl.startsWith('file://')) {
+    if (!isTrustedSender(event)) {
         return [];
     }
     return getDownloadSnapshot();
 });
 
 ipcMain.on('magneto:download-action', (event, payload) => {
-    const senderUrl = event.senderFrame?.url || '';
-    if (!senderUrl.startsWith(config.serverUrl) && !senderUrl.startsWith('file://')) {
+    if (!isTrustedSender(event)) {
         return;
     }
     const action = String(payload?.action || '');
@@ -844,8 +872,7 @@ ipcMain.on('magneto:download-action', (event, payload) => {
 });
 
 ipcMain.handle('magneto:set-api-token', async (event, token) => {
-    const senderUrl = event.senderFrame?.url || '';
-    if (!senderUrl.startsWith(config.serverUrl) && !senderUrl.startsWith('file://')) {
+    if (!isTrustedSender(event)) {
         return { ok: false, message: 'Unauthorized origin' };
     }
     const clean = String(token || '').trim();
@@ -861,7 +888,7 @@ ipcMain.handle('magneto:set-api-token', async (event, token) => {
 
 function assertSplashSender(event) {
     const senderUrl = event.senderFrame?.url || '';
-    return senderUrl.startsWith('file://');
+    return isMainFrame(event) && isSplashPage(senderUrl);
 }
 
 ipcMain.handle('magneto:get-config', (event) => {
@@ -886,13 +913,16 @@ ipcMain.handle('magneto:save-config', async (event, next) => {
     if (!normalized) {
         return { ok: false, message: 'Enter a valid http:// or https:// server URL.' };
     }
+    if (config.serverUrl !== normalized) {
+        config.apiToken = '';
+    }
     config.serverUrl = normalized;
     config.vmName = String(next?.vmName || 'Magneto').trim() || 'Magneto';
     config.autoStartVm = Boolean(next?.autoStartVm);
     saveConfigToDisk();
     buildMenu();
     updateTrayMenu();
-    return { ok: true, config };
+    return { ok: true, config: { serverUrl: normalized } };
 });
 
 ipcMain.handle('magneto:save-mcp-config', async (event, next) => {

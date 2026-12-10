@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/handlers/vaultaccess"
 	"app/services"
 	"app/vault"
 )
@@ -44,6 +45,10 @@ func Rename(r *web.Request) *web.Response {
 	form, err := r.Validate[RenameInput]()
 	if err != nil {
 		return web.Fail(err)
+	}
+
+	if denied := vaultaccess.CheckPending(r, form.Path); denied != nil {
+		return denied
 	}
 
 	newRel, err := services.From(r).Vault.Rename(form.Path, form.Name)
@@ -78,6 +83,10 @@ func Move(r *web.Request) *web.Response {
 	form, err := r.Validate[MoveInput]()
 	if err != nil {
 		return web.Fail(err)
+	}
+
+	if denied := vaultaccess.CheckPending(r, form.Paths...); denied != nil {
+		return denied
 	}
 
 	dest := vault.NormalizeRel(form.Destination)

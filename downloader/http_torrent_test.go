@@ -284,3 +284,40 @@ func TestMoveStagedOutputAndRemovePartFiles(t *testing.T) {
 		t.Fatalf("expected finalized file in destination: %v", err)
 	}
 }
+
+func TestConcurrentHTTPDownloadsKeepBothPayloads(t *testing.T) {
+	v := vault.New(t.TempDir())
+	engine := New(Config{Vault: v})
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	engine.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		started <- struct{}{}
+		<-release
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(r.URL.Host)), Request: r}, nil
+	})
+	type outcome struct {
+		res  Result
+		err  error
+		host string
+	}
+	done := make(chan outcome, 2)
+	for _, host := range []string{"first.test", "second.test"} {
+		go func() {
+			res, err := engine.Download(t.Context(), Request{SourceType: SourceURL, Source: "https://" + host + "/same.txt"}, nil)
+			done <- outcome{res, err, host}
+		}()
+	}
+	<-started
+	<-started
+	close(release)
+	for range 2 {
+		out := <-done
+		if out.err != nil {
+			t.Fatal(out.err)
+		}
+		data, err := os.ReadFile(filepath.Join(v.Root(), out.res.DestinationRel))
+		if err != nil || string(data) != out.host {
+			t.Fatalf("incorrect contents for %s: %q, %v", out.res.Name, data, err)
+		}
+	}
+}

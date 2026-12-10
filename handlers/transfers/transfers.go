@@ -2,6 +2,7 @@ package transfers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -309,6 +310,12 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	unlock, err := actions.LockTransfer(r, &transfer)
+	if err != nil {
+		return web.Fail(err)
+	}
+	defer unlock()
+
 	var opts DeleteTransferOptions
 	_ = r.QueryInto(&opts)
 
@@ -324,17 +331,36 @@ func Destroy(r *web.Request) *web.Response {
 		return web.RedirectRoute("dashboard")
 	}
 
+	if transfer.Status == models.TransferQuarantined {
+		if !opts.DeleteFiles {
+			return web.Invalid("transfer", "Use Delete + Files to remove a quarantined transfer.")
+		}
+		if err := actions.DeleteQuarantined(r, &transfer); err != nil {
+			return web.Fail(err)
+		}
+		if transfer.SourceType == models.SourceTorrent && strings.Contains(transfer.Source, ".magneto-torrents") {
+			_ = os.Remove(transfer.Source)
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			return web.JSON(map[string]any{"deleted": true, "id": transfer.ID, "deleted_files": true})
+		}
+		inertia.Flash(r, "toast", fmt.Sprintf("Deleted %q and its quarantined files.", transfer.Name))
+		return web.RedirectRoute("dashboard")
+	}
+
 	if transfer.SourceType == models.SourceTorrent && strings.Contains(transfer.Source, ".magneto-torrents") {
 		_ = os.Remove(transfer.Source)
 	}
 
 	if opts.DeleteFiles {
 		svc := services.From(r)
-		if transfer.DestinationPath != nil && *transfer.DestinationPath != "" {
-			_ = svc.Vault.Delete(*transfer.DestinationPath)
-		}
-		if transfer.ExtractedPath != nil && *transfer.ExtractedPath != "" {
-			_ = svc.Vault.Delete(*transfer.ExtractedPath)
+		for _, rel := range []*string{transfer.DestinationPath, transfer.ExtractedPath} {
+			if rel == nil || *rel == "" {
+				continue
+			}
+			if err := svc.Vault.Delete(*rel); err != nil && !errors.Is(err, vault.ErrNotFound) {
+				return web.Fail(err)
+			}
 		}
 	}
 
@@ -414,41 +440,31 @@ func saveUploadedFile(v *vault.Vault, targetDir string, upload *web.Upload) (str
 	}
 
 	safeName := vault.SanitizeName(upload.Name)
-	absTarget := filepath.Join(absDir, safeName)
-	if _, statErr := os.Stat(absTarget); statErr == nil {
-		ext := filepath.Ext(safeName)
-		stem := strings.TrimSuffix(safeName, ext)
-		for i := 2; i < 1000; i++ {
-			candidate := filepath.Join(absDir, fmt.Sprintf("%s (%d)%s", stem, i, ext))
-			if _, err := os.Stat(candidate); os.IsNotExist(err) {
-				absTarget = candidate
-				break
-			}
-		}
-	}
-
 	src, err := upload.Open()
 	if err != nil {
 		return "", 0, err
 	}
 	defer src.Close()
 
-	dst, err := os.OpenFile(absTarget, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	dst, err := os.CreateTemp(absDir, ".magneto-upload-*.part")
 	if err != nil {
 		return "", 0, err
 	}
-	defer dst.Close()
+	defer os.Remove(dst.Name())
 
-	written, err := io.Copy(dst, src)
+	written, copyErr := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return "", 0, copyErr
+	}
+	if closeErr != nil {
+		return "", 0, closeErr
+	}
+	absTarget, err := vault.MoveUnique(dst.Name(), absDir, safeName)
 	if err != nil {
-		_ = os.Remove(absTarget)
 		return "", 0, err
 	}
 
 	rel, err := v.Relative(absTarget)
-	if err != nil {
-		return "", 0, err
-	}
-
-	return rel, written, nil
+	return rel, written, err
 }

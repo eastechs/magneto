@@ -32,7 +32,7 @@ fi
 
 sudo chown -R magneto:magneto "$APP_DIR" "$DATA_DIR"
 
-if grep -qE '^APP_KEY=$' "$APP_DIR/.env"; then
+if sudo -u magneto grep -qE '^APP_KEY=$' "$APP_DIR/.env"; then
     echo "==> Generating APP_KEY..."
     sudo -u magneto bash -c "cd '$APP_DIR' && ./magneto key:generate"
 fi
@@ -49,7 +49,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable magneto-web magneto-worker magneto-scheduler.timer
 sudo systemctl restart magneto-web magneto-worker magneto-scheduler.timer
 
-SERVER_PORT="$(grep -E '^SERVER_PORT=' "$APP_DIR/.env" 2>/dev/null | tail -n1 | cut -d= -f2 | tr -d '[:space:]')"
+SERVER_PORT="$(sudo -u magneto awk -F= '/^SERVER_PORT=/ { port=$2 } END { gsub(/[[:space:]]/, "", port); print port }' "$APP_DIR/.env")"
 SERVER_PORT="${SERVER_PORT:-42080}"
 
 echo "==> Waiting for health check on http://127.0.0.1:${SERVER_PORT}/up ..."

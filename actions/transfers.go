@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -32,7 +31,10 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 	}
 	transfer := rows[0]
 
-	if transfer.Status == models.TransferCancelled || transfer.Status == models.TransferCancelling {
+	if !transfer.IsActive() {
+		return nil
+	}
+	if transfer.Status == models.TransferCancelling {
 		return markCancelled(ctx, &transfer)
 	}
 
@@ -163,19 +165,22 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 			return err
 		}
 
-		// Clean up stored .torrent file once downloaded...
-		if transfer.SourceType == models.SourceTorrent && strings.Contains(transfer.Source, ".magneto-torrents") {
-			_ = os.Remove(transfer.Source)
-		}
 	}
 
 	// Step 2: Threat scan downloaded payload...
-	if err := ScanTransfer(ctx, &transfer); err != nil {
+	transfer.Status = models.TransferScanning
+	transfer.ScanStatus = models.ScanScanning
+	if err := model.Save(ctx, &transfer); err != nil {
 		return err
 	}
+	if err := ScanTransfer(ctx, &transfer); err != nil {
+		return markFailed(ctx, &transfer, err)
+	}
+	if transfer.ScanStatus == models.ScanFailed {
+		return markFailed(ctx, &transfer, fmt.Errorf("threat scan failed: %s", *transfer.ScanSummary))
+	}
 	if transfer.ScanStatus == models.ScanInfected {
-		transfer.Status = models.TransferQuarantined
-		if err := model.Save(ctx, &transfer); err != nil {
+		if err := QuarantineTransfer(ctx, &transfer); err != nil {
 			return err
 		}
 		DispatchTransferWebhook(ctx, &transfer)
@@ -215,25 +220,31 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 					transfer.ExtractedPath = &firstExtracted
 
 					// Re-scan extracted files when a real scanner is active so nested/RAR/7z payloads are inspected...
-					if transfer.ScanStatus != models.ScanSkipped {
-						for _, pair := range extracted {
-							if err := scanPath(ctx, &transfer, pair.extractedRel); err != nil {
+					for _, pair := range extracted {
+						if err := scanPath(ctx, &transfer, pair.extractedRel); err != nil {
+							return markFailed(ctx, &transfer, err)
+						}
+						if transfer.ScanStatus == models.ScanFailed {
+							return markFailed(ctx, &transfer, fmt.Errorf("threat scan failed: %s", *transfer.ScanSummary))
+						}
+						if transfer.ScanStatus == models.ScanInfected {
+							infectedPath := pair.extractedRel
+							transfer.ExtractedPath = &infectedPath
+							if err := QuarantineTransfer(ctx, &transfer); err != nil {
 								return err
 							}
-							if transfer.ScanStatus == models.ScanInfected {
-								transfer.Status = models.TransferQuarantined
-								if err := model.Save(ctx, &transfer); err != nil {
-									return err
-								}
-								DispatchTransferWebhook(ctx, &transfer)
-								return nil
-							}
+							DispatchTransferWebhook(ctx, &transfer)
+							return nil
 						}
 					}
 
 					if transfer.DeleteArchiveAfterExtract {
 						for _, pair := range extracted {
-							_ = svc.Vault.Delete(pair.archiveRel)
+							if err := svc.Vault.Delete(pair.archiveRel); err != nil {
+								msg := fmt.Sprintf("Extracted, but could not delete %s: %v", pair.archiveRel, err)
+								transfer.ErrorMessage = &msg
+								continue
+							}
 							if transfer.DestinationPath != nil && *transfer.DestinationPath == pair.archiveRel {
 								dest := pair.extractedRel
 								transfer.DestinationPath = &dest
@@ -265,8 +276,15 @@ func ScanTransfer(ctx context.Context, transfer *models.Transfer) error {
 	if err := scanPath(ctx, transfer, *transfer.DestinationPath); err != nil {
 		return err
 	}
-	if transfer.ScanStatus != models.ScanInfected && transfer.ExtractedPath != nil && *transfer.ExtractedPath != "" && transfer.ScanStatus != models.ScanSkipped {
-		return scanPath(ctx, transfer, *transfer.ExtractedPath)
+	if transfer.ScanStatus == models.ScanInfected || transfer.ScanStatus == models.ScanFailed || transfer.ExtractedPath == nil || *transfer.ExtractedPath == "" || *transfer.ExtractedPath == *transfer.DestinationPath {
+		return nil
+	}
+	firstStatus, firstSummary := transfer.ScanStatus, transfer.ScanSummary
+	if err := scanPath(ctx, transfer, *transfer.ExtractedPath); err != nil {
+		return err
+	}
+	if firstStatus == models.ScanSkipped && transfer.ScanStatus == models.ScanClean {
+		transfer.ScanStatus, transfer.ScanSummary = firstStatus, firstSummary
 	}
 
 	return nil
@@ -279,12 +297,12 @@ func scanPath(ctx context.Context, transfer *models.Transfer, relPath string) er
 		return err
 	}
 
-	transfer.Status = models.TransferScanning
-	transfer.ScanStatus = models.ScanScanning
-	if err := model.Save(ctx, transfer); err != nil {
-		return err
-	}
+	scanAbsolute(ctx, transfer, absPath)
+	return nil
+}
 
+func scanAbsolute(ctx context.Context, transfer *models.Transfer, absPath string) {
+	svc := services.From(ctx)
 	result, scanErr := svc.Scanner.Scan(ctx, absPath)
 	engine := result.Engine
 	if engine == "" {
@@ -296,7 +314,7 @@ func scanPath(ctx context.Context, transfer *models.Transfer, relPath string) er
 		summary := scanErr.Error()
 		transfer.ScanStatus = models.ScanFailed
 		transfer.ScanSummary = &summary
-		return model.Save(ctx, transfer)
+		return
 	}
 
 	summary := result.Summary
@@ -316,8 +334,6 @@ func scanPath(ctx context.Context, transfer *models.Transfer, relPath string) er
 	default:
 		transfer.ScanStatus = models.ScanFailed
 	}
-
-	return model.Save(ctx, transfer)
 }
 
 func ParseSourceMetadata(sourceType, rawSource, fallbackName string) (name string, infoHash *string) {
@@ -401,8 +417,8 @@ func markCancelled(ctx context.Context, transfer *models.Transfer) error {
 }
 
 func ensureSpaceForTransfer(ctx context.Context, svc *services.Services, transfer *models.Transfer) error {
-	if err := svc.Vault.CheckFreeSpace(svc.MinFreeBytes); err == nil {
-		return nil
+	if err := svc.Vault.CheckFreeSpace(svc.MinFreeBytes); !errors.Is(err, vault.ErrLowDiskSpace) {
+		return err
 	}
 	if transfer.RSSFeedID != nil {
 		feeds, err := model.Query[models.RSSFeed]().WhereEq("id", *transfer.RSSFeedID).Get(ctx)

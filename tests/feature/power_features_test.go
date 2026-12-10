@@ -263,3 +263,23 @@ func TestUserThemeSelectorDefaultsToOrangeAndPersistsChanges(t *testing.T) {
 		Put("/settings/theme", url.Values{"theme": {"not-a-color"}}).
 		AssertInvalid("theme")
 }
+
+func TestPreviewUsesInertTypesAndHonorsByteRanges(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	root, err := services.From(client.Context()).Vault.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"document.html", "image.svg"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("abcdef"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := client.ActingAs(&user).WithHeader("Range", "bytes=0-2").Get("/files/preview?path=document.html").
+		AssertStatus(206).AssertHeader("Content-Type", "text/plain; charset=utf-8").AssertHeader("X-Content-Type-Options", "nosniff")
+	if res.Body != "abc" {
+		t.Fatalf("unexpected preview range %q", res.Body)
+	}
+	client.ActingAs(&user).Get("/files/preview?path=image.svg").AssertOK().AssertHeaderContains("Content-Security-Policy", "sandbox")
+}

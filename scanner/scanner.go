@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"strings"
 )
 
@@ -64,32 +65,33 @@ func (m Multi) Name() string {
 
 func (m Multi) Scan(ctx context.Context, absPath string) (Result, error) {
 	var summaries []string
-	var allThreats []string
+	var failures []error
 	anyClean := false
 
 	for _, s := range m.scanners {
 		res, err := s.Scan(ctx, absPath)
+		if res.Status == StatusInfected {
+			res.Engine = m.Name()
+			return res, nil
+		}
 		if err != nil {
-			return Result{Status: StatusFailed, Engine: s.Name(), Summary: err.Error()}, err
+			failures = append(failures, err)
+			continue
 		}
 		if res.Summary != "" {
 			summaries = append(summaries, "["+s.Name()+"] "+res.Summary)
 		}
-		if res.Status == StatusInfected {
-			allThreats = append(allThreats, res.Threats...)
-		}
-		if res.Status == StatusClean {
+		switch res.Status {
+		case StatusClean:
 			anyClean = true
+		case StatusSkipped:
+		default:
+			failures = append(failures, errors.New(s.Name()+" failed: "+res.Summary))
 		}
 	}
 
-	if len(allThreats) > 0 {
-		return Result{
-			Status:  StatusInfected,
-			Engine:  m.Name(),
-			Summary: strings.Join(summaries, " | "),
-			Threats: allThreats,
-		}, nil
+	if err := errors.Join(failures...); err != nil {
+		return Result{Status: StatusFailed, Engine: m.Name(), Summary: err.Error()}, err
 	}
 
 	status := StatusSkipped

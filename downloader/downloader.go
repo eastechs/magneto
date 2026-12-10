@@ -317,7 +317,11 @@ gotInfo:
 		}
 	}
 
-	if len(targetFiles) == 0 {
+	if len(selectedSet) > 0 && len(targetFiles) == 0 {
+		dropTorrent()
+		return Result{}, errors.New("none of the selected files exist in this torrent")
+	}
+	if len(selectedSet) == 0 {
 		t.DownloadAll()
 		targetTotal = t.Length()
 		for _, f := range t.Files() {
@@ -444,14 +448,7 @@ gotInfo:
 }
 
 func moveStagedOutput(srcPath, absDestDir string) (string, error) {
-	if _, err := os.Stat(srcPath); err != nil {
-		return "", err
-	}
-	dstPath := uniqueFilePath(absDestDir, filepath.Base(srcPath))
-	if err := os.Rename(srcPath, dstPath); err != nil {
-		return "", err
-	}
-	return dstPath, nil
+	return vault.MoveUnique(srcPath, absDestDir, vault.SanitizeName(filepath.Base(srcPath)))
 }
 
 func removePartFiles(root string) {
@@ -545,13 +542,11 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 		return Result{}, err
 	}
 
-	absTarget := uniqueFilePath(absDestDir, filename)
-	tmpPath := filepath.Join(absDestDir, ".magneto-"+filepath.Base(absTarget)+".part")
-
-	out, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	out, err := os.CreateTemp(absDestDir, ".magneto-*.part")
 	if err != nil {
 		return Result{}, fmt.Errorf("create output file: %w", err)
 	}
+	tmpPath := out.Name()
 
 	cleanup := true
 	defer func() {
@@ -576,12 +571,12 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 	if onProgress != nil {
 		if expectedTorrent {
 			onProgress(Progress{
-				Name:  strings.TrimSuffix(filepath.Base(absTarget), filepath.Ext(absTarget)),
+				Name:  strings.TrimSuffix(filename, filepath.Ext(filename)),
 				Phase: "fetching_metadata",
 			})
 		} else {
 			onProgress(Progress{
-				Name:       filepath.Base(absTarget),
+				Name:       filename,
 				Phase:      "downloading",
 				TotalBytes: max(totalBytes, 0),
 			})
@@ -612,7 +607,7 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 					lastBytes = downloaded
 					lastTick = now
 					onProgress(Progress{
-						Name:            filepath.Base(absTarget),
+						Name:            filename,
 						Phase:           "downloading",
 						DownloadedBytes: downloaded,
 						TotalBytes:      max(totalBytes, downloaded),
@@ -665,15 +660,17 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 		}
 	}
 
-	if err := os.Rename(tmpPath, absTarget); err != nil {
+	absTarget, err := vault.MoveUnique(tmpPath, absDestDir, filename)
+	if err != nil {
 		return Result{}, fmt.Errorf("finalize download: %w", err)
 	}
 	cleanup = false
+	filename = filepath.Base(absTarget)
 
 	finalTotal := downloaded
 	if onProgress != nil {
 		onProgress(Progress{
-			Name:            filepath.Base(absTarget),
+			Name:            filename,
 			Phase:           "downloading",
 			DownloadedBytes: downloaded,
 			TotalBytes:      finalTotal,
@@ -686,7 +683,7 @@ func (e *MagnetoEngine) downloadHTTP(ctx context.Context, req Request, onProgres
 	}
 
 	return Result{
-		Name:           filepath.Base(absTarget),
+		Name:           filename,
 		DestinationRel: destRel,
 		TotalBytes:     finalTotal,
 	}, nil
@@ -763,23 +760,4 @@ func filenameFromResponse(resp *http.Response, parsed *url.URL) string {
 	}
 
 	return "download"
-}
-
-func uniqueFilePath(dir, name string) string {
-	name = vault.SanitizeName(name)
-	candidate := filepath.Join(dir, name)
-	if _, err := os.Stat(candidate); errors.Is(err, os.ErrNotExist) {
-		return candidate
-	}
-
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	for i := 2; i < 1000; i++ {
-		next := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", stem, i, ext))
-		if _, err := os.Stat(next); errors.Is(err, os.ErrNotExist) {
-			return next
-		}
-	}
-
-	return candidate
 }

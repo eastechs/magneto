@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"go.laravel.com/date"
@@ -14,6 +15,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/services"
 )
 
@@ -30,7 +32,8 @@ func (f *CreateShare) Rules() validation.Rules {
 }
 
 type SharedQuery struct {
-	Path string `json:"path"`
+	Generation int64  `json:"generation"`
+	Path       string `json:"path"`
 }
 
 func Store(r *web.Request) *web.Response {
@@ -63,8 +66,20 @@ func Store(r *web.Request) *web.Response {
 		return web.Invalid("path", "Only individual files can be shared directly.")
 	}
 
+	// Bind new links to the resolved path even when the request used a folder alias.
+	norm, err = services.From(r).Vault.Relative(absPath)
+	if err != nil {
+		return web.Fail(err)
+	}
+	generation, allowed, err := actions.ShareGeneration(r, norm)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !allowed {
+		return web.Abort(http.StatusNotFound)
+	}
 	lifetime := time.Duration(form.Hours) * time.Hour
-	signed, err := urls.TemporarySignedURL(r, "/shared/download", lifetime, url.Values{"path": {norm}})
+	signed, err := urls.TemporarySignedURL(r, "/shared/download", lifetime, url.Values{"path": {norm}, "generation": {strconv.FormatInt(generation, 10)}})
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -77,7 +92,9 @@ func Store(r *web.Request) *web.Response {
 
 func Show(r *web.Request) *web.Response {
 	var query SharedQuery
-	_ = r.QueryInto(&query)
+	if err := r.QueryInto(&query); err != nil {
+		return web.Abort(http.StatusBadRequest)
+	}
 	if query.Path == "" {
 		return web.Abort(http.StatusBadRequest)
 	}
@@ -98,5 +115,12 @@ func Show(r *web.Request) *web.Response {
 		return web.Abort(http.StatusBadRequest)
 	}
 
-	return web.Download(absPath, filepath.Base(absPath))
+	generation, allowed, err := actions.ShareGeneration(r, norm)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !allowed || generation != query.Generation {
+		return web.Abort(http.StatusNotFound)
+	}
+	return web.Download(absPath, filepath.Base(absPath)).WithHeader("Cache-Control", "private, no-store")
 }

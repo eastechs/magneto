@@ -50,7 +50,6 @@ func (v *VirusTotal) Scan(ctx context.Context, absPath string) (Result, error) {
 		return Result{Status: StatusFailed, Engine: v.Name()}, fmt.Errorf("virustotal walk: %w", err)
 	}
 
-	var threats []string
 	var unknownCount int
 
 	for _, filePath := range files {
@@ -72,26 +71,20 @@ func (v *VirusTotal) Scan(ctx context.Context, absPath string) (Result, error) {
 			continue
 		}
 		if malicious > 0 {
-			threats = append(threats, fmt.Sprintf("%s: %d malicious (%d suspicious) engines on VirusTotal", filepath.Base(filePath), malicious, suspicious))
+			detail := fmt.Sprintf("%s: %d malicious (%d suspicious) engines on VirusTotal", filepath.Base(filePath), malicious, suspicious)
+			return Result{Status: StatusInfected, Engine: v.Name(), Summary: detail, Threats: []string{detail}}, nil
 		}
 	}
 
-	if len(threats) > 0 {
-		return Result{
-			Status:  StatusInfected,
-			Engine:  v.Name(),
-			Summary: strings.Join(threats, "; "),
-			Threats: threats,
-		}, nil
-	}
-
+	status := StatusClean
 	summary := fmt.Sprintf("Checked %d file hash(es) on VirusTotal; 0 flagged.", len(files))
 	if unknownCount > 0 {
+		status = StatusSkipped
 		summary = fmt.Sprintf("Checked %d file hash(es) on VirusTotal (%d unknown hash, 0 flagged).", len(files), unknownCount)
 	}
 
 	return Result{
-		Status:  StatusClean,
+		Status:  status,
 		Engine:  v.Name(),
 		Summary: summary,
 	}, nil

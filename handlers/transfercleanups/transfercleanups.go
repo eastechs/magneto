@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
 )
 
@@ -27,11 +28,12 @@ func Store(r *web.Request) *web.Response {
 		if t.IsActive() || t.Status == models.TransferQuarantined {
 			continue
 		}
-		if t.SourceType == models.SourceTorrent && strings.Contains(t.Source, ".magneto-torrents") {
-			_ = os.Remove(t.Source)
-		}
-		if err := model.Delete(r, t); err != nil {
+		ok, err := clearFinished(r, t)
+		if err != nil {
 			return web.Fail(err)
+		}
+		if !ok {
+			continue
 		}
 		removed++
 	}
@@ -47,4 +49,22 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("dashboard")
+}
+
+func clearFinished(r *web.Request, t *models.Transfer) (bool, error) {
+	unlock, err := actions.LockTransfer(r, t)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	if t.IsActive() || t.Status == models.TransferQuarantined {
+		return false, nil
+	}
+	if err := model.Delete(r, t); err != nil {
+		return false, err
+	}
+	if t.SourceType == models.SourceTorrent && strings.Contains(t.Source, ".magneto-torrents") {
+		_ = os.Remove(t.Source)
+	}
+	return true, nil
 }

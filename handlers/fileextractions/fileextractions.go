@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/handlers/vaultaccess"
 	"app/services"
 	"app/vault"
 )
@@ -31,6 +32,10 @@ func Store(r *web.Request) *web.Response {
 	form, err := r.Validate[ExtractFile]()
 	if err != nil {
 		return web.Fail(err)
+	}
+
+	if denied := vaultaccess.CheckPending(r, form.Path); denied != nil {
+		return denied
 	}
 
 	extractedRel, err := services.From(r).Vault.ExtractArchive(r, form.Path)

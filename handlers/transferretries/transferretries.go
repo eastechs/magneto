@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/queue"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/jobs"
 	"app/models"
 )
@@ -22,6 +23,15 @@ func Store(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, models.ManageTransfer(&transfer)); err != nil {
 		return web.Fail(err)
 	}
+	unlock, err := actions.LockTransfer(r, &transfer)
+	if err != nil {
+		return web.Fail(err)
+	}
+	defer unlock()
+
+	if transfer.Status == models.TransferQuarantined {
+		return web.Invalid("transfer", "Re-scan quarantined files before releasing them.")
+	}
 	if transfer.IsActive() {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			return web.JSON(map[string]any{"transfer": transfer, "message": "Transfer is already active."})
@@ -29,6 +39,13 @@ func Store(r *web.Request) *web.Response {
 		return web.RedirectRoute("dashboard")
 	}
 
+	if transfer.SourceType != models.SourceUpload {
+		transfer.DestinationPath = nil
+	}
+	transfer.ExtractedPath = nil
+	transfer.ScanStatus = models.ScanPending
+	transfer.ScanEngine = nil
+	transfer.ScanSummary = nil
 	transfer.Status = models.TransferQueued
 	transfer.Progress = 0
 	transfer.DownloadedBytes = 0
@@ -40,6 +57,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	unlock()
 	if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: transfer.ID}); err != nil {
 		return web.Fail(err)
 	}

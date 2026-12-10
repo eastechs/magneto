@@ -76,7 +76,9 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	_ = services.From(r).Vault.DeleteFromTrash(item.TrashKey)
+	if err := services.From(r).Vault.DeleteFromTrash(item.TrashKey); err != nil {
+		return web.Fail(err)
+	}
 	if err := model.Delete(r, &item); err != nil {
 		return web.Fail(err)
 	}
@@ -102,7 +104,9 @@ func Empty(r *web.Request) *web.Response {
 	svc := services.From(r)
 	count := 0
 	for i := range items {
-		_ = svc.Vault.DeleteFromTrash(items[i].TrashKey)
+		if err := svc.Vault.DeleteFromTrash(items[i].TrashKey); err != nil {
+			return web.Fail(err)
+		}
 		if err := model.Delete(r, &items[i]); err != nil {
 			return web.Fail(err)
 		}

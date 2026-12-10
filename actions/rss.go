@@ -11,6 +11,7 @@ import (
 
 	"github.com/anacrolix/torrent/metainfo"
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 
 	"app/downloader"
@@ -28,7 +29,9 @@ func PollRSSFeed(ctx context.Context, feed *models.RSSFeed) ([]models.Transfer, 
 	if err != nil {
 		msg := err.Error()
 		feed.LastError = &msg
-		_ = model.Save(ctx, feed)
+		if _, saveErr := db.Table("rss_feeds").WhereEq("id", feed.ID).Update(ctx, db.Values{"last_checked_at": now, "last_error": msg, "updated_at": now}); saveErr != nil {
+			return nil, saveErr
+		}
 		return nil, err
 	}
 	feed.LastError = nil
@@ -54,53 +57,55 @@ func PollRSSFeed(ctx context.Context, feed *models.RSSFeed) ([]models.Transfer, 
 		}
 		seen[item.GUID] = struct{}{}
 
-		if seedingOnly {
-			record := models.RSSSeenItem{
-				RSSFeedID: feed.ID,
-				GUID:      item.GUID,
-				Title:     truncateString(item.Title, 250),
-				Link:      item.DownloadURL,
-				Status:    "seeded",
+		record := models.RSSSeenItem{
+			RSSFeedID: feed.ID, GUID: item.GUID, Title: truncateString(item.Title, 250), Link: item.DownloadURL,
+		}
+		var transfer models.Transfer
+		switch {
+		case seedingOnly:
+			record.Status = "seeded"
+		case !rss.MatchesKeywords(item.Title, feed.IncludeKeywords, feed.ExcludeKeywords):
+			record.Status = "skipped"
+		default:
+			transfer, err = buildTransferForRSSItem(ctx, feed, item)
+			if err != nil {
+				continue
 			}
-			_ = model.Create(ctx, &record)
-			continue
+			record.Status = "queued"
 		}
 
-		if !rss.MatchesKeywords(item.Title, feed.IncludeKeywords, feed.ExcludeKeywords) {
-			record := models.RSSSeenItem{
-				RSSFeedID: feed.ID,
-				GUID:      item.GUID,
-				Title:     truncateString(item.Title, 250),
-				Link:      item.DownloadURL,
-				Status:    "skipped",
+		err := db.Transaction(ctx, func(tx context.Context) error {
+			if err := model.Create(tx, &record); err != nil {
+				return err
 			}
-			_ = model.Create(ctx, &record)
-			continue
-		}
-
-		transfer, buildErr := buildTransferForRSSItem(ctx, feed, item)
-		if buildErr != nil {
-			continue
-		}
-		if err := model.Create(ctx, &transfer); err != nil {
+			if record.Status != "queued" {
+				return nil
+			}
+			if err := model.Create(tx, &transfer); err != nil {
+				return err
+			}
+			_, err := db.Table("rss_feeds").WhereEq("id", feed.ID).Increment(tx, "items_matched", 1)
+			return err
+		})
+		if err != nil {
+			if transfer.SourceType == models.SourceTorrent {
+				_ = os.Remove(transfer.Source)
+			}
+			if db.IsUniqueViolation(err) {
+				continue
+			}
 			return created, err
 		}
-
-		record := models.RSSSeenItem{
-			RSSFeedID: feed.ID,
-			GUID:      item.GUID,
-			Title:     truncateString(item.Title, 250),
-			Link:      item.DownloadURL,
-			Status:    "queued",
+		if record.Status == "queued" {
+			created = append(created, transfer)
+			feed.ItemsMatched++
 		}
-		_ = model.Create(ctx, &record)
-
-		created = append(created, transfer)
-		feed.ItemsMatched++
 	}
 
 	feed.Initialized = true
-	if err := model.Save(ctx, feed); err != nil {
+	if _, err := db.Table("rss_feeds").WhereEq("id", feed.ID).Update(ctx, db.Values{
+		"initialized": true, "last_checked_at": now, "last_error": nil, "updated_at": now,
+	}); err != nil {
 		return created, err
 	}
 
@@ -237,5 +242,6 @@ func truncateString(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen]
+	runes := []rune(s)
+	return string(runes[:min(maxLen, len(runes))])
 }

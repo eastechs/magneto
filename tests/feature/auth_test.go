@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 
 	"app/database/factories"
 	"app/tests"
@@ -59,5 +60,18 @@ func TestRedirectsPreserveHTTPSBehindReverseProxy(t *testing.T) {
 
 	if got := resp.Header.Get("Location"); got != "https://magneto.test/login" {
 		t.Fatalf("expected https redirect location, got %q", got)
+	}
+}
+
+func TestPublicSignupReservesASingleOwnerSlot(t *testing.T) {
+	client := tests.New(t)
+	client.Post("/register", url.Values{
+		"name": {"First"}, "email": {"owner@example.test"}, "password": {"test-password"}, "password_confirmation": {"test-password"},
+	}).AssertAuthenticated()
+	client.AssertDatabaseHas("users", db.Values{"email": "owner@example.test", "registration_owner": true})
+	second := client.Create(factories.User)
+	second.RegistrationOwner = new(true)
+	if err := model.Save(client.Context(), &second); !db.IsUniqueViolation(err) {
+		t.Fatalf("expected database to reject second signup owner, got %v", err)
 	}
 }

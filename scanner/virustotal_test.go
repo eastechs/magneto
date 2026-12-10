@@ -48,10 +48,10 @@ func TestVirusTotalScannerCleanUnknownAndInfected(t *testing.T) {
 
 	res, err := vt.Scan(context.Background(), cleanPath)
 	if err != nil {
-		t.Fatalf("expected clean scan for unknown hash, got err: %v", err)
+		t.Fatalf("expected skipped scan for unknown hash, got err: %v", err)
 	}
-	if res.Status != StatusClean {
-		t.Fatalf("expected clean status, got %s (%s)", res.Status, res.Summary)
+	if res.Status != StatusSkipped {
+		t.Fatalf("expected skipped status, got %s (%s)", res.Status, res.Summary)
 	}
 
 	res, err = vt.Scan(context.Background(), badPath)
@@ -60,5 +60,28 @@ func TestVirusTotalScannerCleanUnknownAndInfected(t *testing.T) {
 	}
 	if res.Status != StatusInfected || len(res.Threats) != 1 {
 		t.Fatalf("expected infected with 1 threat, got %+v", res)
+	}
+}
+
+type fixedScanner struct {
+	result Result
+	err    error
+}
+
+func (s fixedScanner) Name() string                                 { return "fixture" }
+func (s fixedScanner) Scan(context.Context, string) (Result, error) { return s.result, s.err }
+
+func TestHybridKeepsDetectionsAndReportsUnavailableEngines(t *testing.T) {
+	infected := fixedScanner{result: Result{Status: StatusInfected, Summary: "detected"}}
+	failed := fixedScanner{err: io.ErrUnexpectedEOF}
+	for _, engines := range [][]Scanner{{failed, infected}, {infected, failed}} {
+		got, err := (Multi{scanners: engines}).Scan(t.Context(), "unused")
+		if err != nil || got.Status != StatusInfected {
+			t.Fatalf("lost detection: %+v, %v", got, err)
+		}
+	}
+	got, err := (Multi{scanners: []Scanner{failed, fixedScanner{result: Result{Status: StatusClean}}}}).Scan(t.Context(), "unused")
+	if err == nil || got.Status != StatusFailed {
+		t.Fatalf("lost failure: %+v, %v", got, err)
 	}
 }

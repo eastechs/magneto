@@ -108,6 +108,13 @@ func (v *Vault) InternalDir(name string) (string, error) {
 		return "", fmt.Errorf("create internal directory: %w", err)
 	}
 
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", ErrInvalidPath
+	}
 	return dir, nil
 }
 
@@ -304,7 +311,10 @@ func (v *Vault) Rename(relPath, newName string) (string, error) {
 	if _, err := os.Lstat(absDst); err == nil {
 		return "", ErrAlreadyExists
 	}
-	if err := os.Rename(absSrc, absDst); err != nil {
+	if err := renameExclusive(absSrc, absDst); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return "", ErrAlreadyExists
+		}
 		return "", fmt.Errorf("rename entry: %w", err)
 	}
 
@@ -365,7 +375,10 @@ func (v *Vault) Move(relPaths []string, destDirRel string) error {
 		if _, err := os.Lstat(absTarget); err == nil {
 			return ErrAlreadyExists
 		}
-		if err := os.Rename(absSrc, absTarget); err != nil {
+		if err := renameExclusive(absSrc, absTarget); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				return ErrAlreadyExists
+			}
 			return fmt.Errorf("move %s: %w", normSrc, err)
 		}
 	}
@@ -473,13 +486,18 @@ func (v *Vault) CheckFreeSpace(minFreeBytes int64) error {
 	if minFreeBytes <= 0 {
 		return nil
 	}
-	stats, err := v.Stats()
+	root, err := v.EnsureRoot()
 	if err != nil {
 		return err
 	}
-	if stats.TotalBytes > 0 && stats.FreeBytes < minFreeBytes {
-		return fmt.Errorf("%w: %d MB free, need at least %d MB free", ErrLowDiskSpace, stats.FreeBytes>>20, minFreeBytes>>20)
+	_, free, err := filesystemSpace(root)
+	if err != nil {
+		return err
 	}
+	if free < minFreeBytes {
+		return fmt.Errorf("%w: %d MB free, need at least %d MB free", ErrLowDiskSpace, free>>20, minFreeBytes>>20)
+	}
+
 	return nil
 }
 
@@ -487,8 +505,8 @@ func (v *Vault) PruneOldestUntilFree(relDir string, minFreeBytes int64) (int, er
 	if minFreeBytes <= 0 {
 		return 0, nil
 	}
-	if err := v.CheckFreeSpace(minFreeBytes); err == nil {
-		return 0, nil
+	if err := v.CheckFreeSpace(minFreeBytes); !errors.Is(err, ErrLowDiskSpace) {
+		return 0, err
 	}
 
 	entries, err := v.List(relDir)
@@ -506,8 +524,8 @@ func (v *Vault) PruneOldestUntilFree(relDir string, minFreeBytes int64) (int, er
 			continue
 		}
 		removed++
-		if err := v.CheckFreeSpace(minFreeBytes); err == nil {
-			break
+		if err := v.CheckFreeSpace(minFreeBytes); !errors.Is(err, ErrLowDiskSpace) {
+			return removed, err
 		}
 	}
 
@@ -538,14 +556,17 @@ func (v *Vault) Stats() (DiskStats, error) {
 		TrashBytes:  rawDirSize(filepath.Join(absRoot, ".magneto-trash")),
 	}
 
-	var fsStat syscall.Statfs_t
-	if err := syscall.Statfs(absRoot, &fsStat); err == nil {
-		blockSize := uint64(fsStat.Bsize)
-		stats.TotalBytes = int64(fsStat.Blocks * blockSize)
-		stats.FreeBytes = int64(fsStat.Bavail * blockSize)
-	}
+	stats.TotalBytes, stats.FreeBytes, err = filesystemSpace(absRoot)
+	return stats, err
+}
 
-	return stats, nil
+func filesystemSpace(root string) (int64, int64, error) {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(root, &stat); err != nil {
+		return 0, 0, err
+	}
+	blockSize := uint64(stat.Bsize)
+	return int64(stat.Blocks * blockSize), int64(stat.Bavail * blockSize), nil
 }
 
 func (v *Vault) FindArchives(rel string) ([]string, error) {
@@ -631,14 +652,13 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 		parentRel = ""
 	}
 
-	destRel := uniqueDirRel(v, parentRel, destBaseName)
-	absDest, _, err := v.Resolve(destRel)
+	absDest, err := claimPath(filepath.Dir(absArchive), SanitizeName(destBaseName), "", func(dst string) error {
+		return os.Mkdir(dst, 0o755)
+	})
 	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(absDest, 0o755); err != nil {
 		return "", fmt.Errorf("create extract directory: %w", err)
 	}
+	destRel := path.Join(parentRel, filepath.Base(absDest))
 
 	switch extractor := format.(type) {
 	case archives.Extractor:
@@ -1050,13 +1070,14 @@ func SanitizeName(name string) string {
 		return "download"
 	}
 	if len(name) > 180 {
-		name = name[:180]
+		name = strings.ToValidUTF8(name[:180], "")
 	}
 
 	return name
 }
 
 func isHiddenInternal(name string) bool {
+	name = strings.ToLower(name)
 	return strings.HasPrefix(name, ".magneto") || strings.HasSuffix(name, ".magneto.part")
 }
 
@@ -1088,7 +1109,8 @@ func verifyNoSymlinkEscape(absRoot, target string) error {
 			if err != nil {
 				return ErrInvalidPath
 			}
-			if !isWithinRoot(absRoot, realPath) {
+			rel, relErr := filepath.Rel(absRoot, realPath)
+			if relErr != nil || !isWithinRoot(absRoot, realPath) || hasReservedSegment(filepath.ToSlash(rel)) {
 				return ErrInvalidPath
 			}
 			return nil
@@ -1114,36 +1136,6 @@ func stripArchiveExt(name string) string {
 	}
 
 	return name
-}
-
-func uniqueDirRel(v *Vault, parentRel, baseName string) string {
-	baseName = SanitizeName(baseName)
-	candidate := baseName
-	if parentRel != "" {
-		candidate = parentRel + "/" + baseName
-	}
-
-	abs, _, err := v.Resolve(candidate)
-	if err == nil {
-		if _, statErr := os.Stat(abs); errors.Is(statErr, os.ErrNotExist) {
-			return candidate
-		}
-	}
-
-	for i := 2; i < 1000; i++ {
-		next := fmt.Sprintf("%s (%d)", baseName, i)
-		if parentRel != "" {
-			next = parentRel + "/" + next
-		}
-		abs, _, err := v.Resolve(next)
-		if err == nil {
-			if _, statErr := os.Stat(abs); errors.Is(statErr, os.ErrNotExist) {
-				return next
-			}
-		}
-	}
-
-	return candidate
 }
 
 func countVisibleItems(dir string) int {
@@ -1280,17 +1272,16 @@ func (v *Vault) RestoreFromTrash(trashKey, originalRel string) (string, error) {
 		}
 	}
 
-	targetRel := v.uniqueRestorePath(norm)
-	absTarget, _, err := v.Resolve(targetRel)
+	absDir, _, err := v.Resolve(parent)
 	if err != nil {
 		return "", err
 	}
-
-	if err := os.Rename(src, absTarget); err != nil {
+	dst, err := MoveUnique(src, absDir, path.Base(norm))
+	if err != nil {
 		return "", fmt.Errorf("restore from trash: %w", err)
 	}
 
-	return targetRel, nil
+	return path.Join(parent, filepath.Base(dst)), nil
 }
 
 func (v *Vault) DeleteFromTrash(trashKey string) error {
@@ -1329,30 +1320,4 @@ func isSafeTrashKey(key string) bool {
 		}
 	}
 	return true
-}
-
-func (v *Vault) uniqueRestorePath(rel string) string {
-	abs, _, err := v.Resolve(rel)
-	if err == nil {
-		if _, statErr := os.Stat(abs); errors.Is(statErr, os.ErrNotExist) {
-			return rel
-		}
-	}
-	dir := path.Dir(rel)
-	base := path.Base(rel)
-	ext := path.Ext(base)
-	stem := strings.TrimSuffix(base, ext)
-	for i := 2; i < 1000; i++ {
-		candidate := fmt.Sprintf("%s (%d)%s", stem, i, ext)
-		if dir != "." && dir != "" {
-			candidate = dir + "/" + candidate
-		}
-		abs, _, err := v.Resolve(candidate)
-		if err == nil {
-			if _, statErr := os.Stat(abs); errors.Is(statErr, os.ErrNotExist) {
-				return candidate
-			}
-		}
-	}
-	return rel
 }

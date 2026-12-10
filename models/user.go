@@ -13,6 +13,7 @@ type User struct {
 	Email             string     `json:"email"`
 	EmailVerifiedAt   *time.Time `json:"email_verified_at"`
 	Password          string     `json:"-"`
+	RegistrationOwner *bool      `json:"-"`
 	RememberToken     *string    `json:"-"`
 	APITokenHash      *string    `json:"-"`
 	APITokenPrefix    *string    `json:"api_token_prefix"`

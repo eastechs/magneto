@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/handlers/vaultaccess"
 	"app/services"
 	"app/vault"
 )
@@ -94,6 +95,10 @@ func streamBundle(r *web.Request, requested []string) *web.Response {
 			return web.Fail(err)
 		}
 		cleanPaths = append(cleanPaths, norm)
+	}
+
+	if denied := vaultaccess.CheckPending(r, cleanPaths...); denied != nil {
+		return denied
 	}
 
 	plan, err := svc.Vault.PlanZip(r, cleanPaths)

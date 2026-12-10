@@ -12,7 +12,7 @@ Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) o
 
 - **Embedded Download Engine (`downloader/`):**
   - `magnet:` links and `.torrent` files (with pre-download file selection & one-click sample/NFO skip) via `anacrolix/torrent` (DHT & PEX enabled, seeding disabled by default, staged cleanly out of sight until 100% complete).
-  - Resumable, rate-limited direct HTTP/HTTPS downloads (including URLs that redirect to `.torrent` files or `magnet:` links) and drag-and-drop file uploads.
+  - Rate-limited direct HTTP/HTTPS downloads (including URLs that redirect to `.torrent` files or `magnet:` links) and drag-and-drop file uploads.
   - **`yt-dlp` media integration:** Auto-detects video/audio pages (YouTube, Vimeo, Twitch, TikTok, Instagram, SoundCloud, Bandcamp, Rumble, etc.) or force `yt-dlp` on any supported site with `Best MP4`, `1080p`, `720p`, and `Audio (MP3)` presets.
 - **RSS Automation (`rss/`, `commands/poll_rss.go`):**
   - Subscribe to RSS 2.0 and Atom feeds (torrents, magnets, direct files, or YouTube channels) polled automatically every 10 minutes.
@@ -20,8 +20,9 @@ Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) o
 - **Pure-Go Archive Extraction (`vault/`):**
   - Auto-extracts `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`, `.7z`, and `.rar` archives using `mholt/archives` with zip-slip, symlink-escape, and size/file-count guardrails.
 - **Pluggable Threat Scanning (`scanner/`):**
-  - Supports `noop` (default), **ClamAV** (`clamd` `INSTREAM` over Unix socket or TCP, cleanly skipping oversized media files above `clamd`'s stream limit while scanning all scripts/archives/documents), **VirusTotal** (SHA-256 hash lookup), and **`hybrid`** (ClamAV + VirusTotal).
-  - Infected payloads are quarantined automatically and never auto-extracted.
+  - Supports `noop` (default), **ClamAV** (`clamd` `INSTREAM` over Unix socket or TCP, reporting files above the configured stream limit as skipped), **VirusTotal** (SHA-256 hash lookup), and **`hybrid`** (ClamAV + VirusTotal).
+  - A detection moves the transfer’s downloaded files and extracted output into private quarantine and revokes their existing share links. Folder downloads exclude quarantined files. A scanner failure stops automatic extraction.
+  - In **Transfers**, **Re-scan** restores the files only after every quarantined item scans clean and its original path is free. **Delete + Files** permanently removes the quarantined copy. Old share links stay invalid in both cases, even if the filename is reused.
 - **File Browser, 14-Day Trash & Sharing:**
   - Browse, search (`/` shortcut), sort, rename, move, preview (video, audio, images, PDF, text), download individual files with HTTP Range support, or stream folders and multi-file selections as on-the-fly `.zip` archives.
   - Optional **Trash** (`/trash`, enabled by default) retains deleted files for 14 days with one-click Restore and hourly auto-purge (`trash:purge`).
@@ -127,6 +128,8 @@ magneto.example.com {
 sudo sed -i 's|^APP_URL=.*|APP_URL=https://magneto.example.com|' /opt/magneto/.env
 sudo systemctl restart magneto-web magneto-worker
 ```
+
+When upgrading an existing installation, stop the web server and workers, back up the database and vault together, then run `./magneto migrate --force` as the service user before restarting. The migration moves files still present at previously quarantined paths into `.magneto-quarantine` under the configured vault. Keep this directory with the database when making backups. Revocation prevents future downloads through Magneto. Copies already downloaded cannot be recalled.
 
 ### 3. Optional: Install `yt-dlp`, `ffmpeg`, `deno`, and ClamAV
 

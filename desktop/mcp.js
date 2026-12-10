@@ -388,9 +388,7 @@ function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
 }
 
 function isAllowedLocalHost(hostHeader) {
-    if (!hostHeader) return true;
-    const host = String(hostHeader).toLowerCase().split(':')[0];
-    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
+    return /^(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?$/i.test(hostHeader || '');
 }
 
 function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
@@ -402,7 +400,16 @@ function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
                 return;
             }
 
-            const url = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+            const origin = req.headers.origin;
+            if (origin !== undefined && origin !== `http://${req.headers.host}`) {
+                res.writeHead(403).end();
+                return;
+            }
+            const url = URL.parse(req.url || '/', `http://127.0.0.1:${port}`);
+            if (!url) {
+                res.writeHead(400).end();
+                return;
+            }
 
             if (req.method === 'GET' && url.pathname === '/health') {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -458,6 +465,7 @@ function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
 
         httpServer.once('error', reject);
         httpServer.listen(port, '127.0.0.1', () => {
+            port = httpServer.address().port;
             httpServer.removeListener('error', reject);
             resolve({
                 port,

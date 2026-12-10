@@ -3,6 +3,7 @@ package registrations
 import (
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -61,7 +62,9 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	now := date.Now(r)
+	owner := true
 	user := models.User{
+		RegistrationOwner: &owner,
 		Name:              form.Name,
 		Email:             form.Email,
 		EmailVerifiedAt:   &now,
@@ -73,6 +76,9 @@ func Store(r *web.Request) *web.Response {
 		NotifyOnComplete:  true,
 	}
 	if err := model.Create(r, &user); err != nil {
+		if db.IsUniqueViolation(err) {
+			return web.RedirectRoute("login")
+		}
 		return web.Fail(err)
 	}
 

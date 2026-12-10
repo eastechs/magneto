@@ -126,22 +126,29 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
             setPreviewText(null);
             return;
         }
-        let cancelled = false;
+        const controller = new AbortController();
         setPreviewText('Loading...');
-        fetch(`/files/preview?path=${encodeURIComponent(previewEntry.entry.path)}`)
-            .then((r) => r.text())
+        fetch(`/files/preview?path=${encodeURIComponent(previewEntry.entry.path)}`, {
+            headers: { Range: 'bytes=0-199999' },
+            signal: controller.signal,
+        })
+            .then((r) => {
+                if (r.status === 416 && previewEntry.entry.size === 0) return '';
+                if (!r.ok) throw new Error('Preview unavailable');
+                return r.text();
+            })
             .then((text) => {
-                if (!cancelled) {
+                if (!controller.signal.aborted) {
                     setPreviewText(text.slice(0, 200_000));
                 }
             })
             .catch(() => {
-                if (!cancelled) {
+                if (!controller.signal.aborted) {
                     setPreviewText('Could not load text preview.');
                 }
             });
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [previewEntry]);
 
