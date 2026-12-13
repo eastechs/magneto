@@ -83,7 +83,7 @@ func TestQuarantineRevokesDirectorySharesEvenAfterReleaseOrDeletion(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			guest.Get(legacy.String()).AssertOK()
+			guest.Get(legacy.String()).AssertNotFound()
 			guest.Get(old).AssertOK()
 
 			svc.Scanner = fakeScanner{result: scanner.Result{Status: scanner.StatusInfected, Engine: "fixture"}}
@@ -134,6 +134,7 @@ func TestQuarantineRevokesDirectorySharesEvenAfterReleaseOrDeletion(t *testing.T
 			}
 			guest.Get(old).AssertNotFound()
 			guest.Get(legacy.String()).AssertNotFound()
+			svc.Scanner = fakeScanner{result: scanner.Result{Status: scanner.StatusClean, Engine: "fixture"}}
 			guest.Get(share(child)).AssertOK()
 			guest.Get(other).AssertOK()
 		})

@@ -30,8 +30,8 @@ var (
 )
 
 const (
-	maxExtractBytes int64 = 50 << 30 // 50 GiB safety cap...
-	maxExtractFiles int   = 100_000
+	DefaultMaxExtractGB    = 50
+	DefaultMaxExtractFiles = 100_000
 )
 
 type Entry struct {
@@ -62,7 +62,10 @@ type TrashEntry struct {
 }
 
 type Vault struct {
-	root string
+	MinFreeBytes    int64
+	MaxExtractBytes int64
+	MaxExtractFiles int
+	root            string
 }
 
 func New(root string) *Vault {
@@ -71,7 +74,7 @@ func New(root string) *Vault {
 		cleaned = "storage/magneto"
 	}
 
-	return &Vault{root: cleaned}
+	return &Vault{root: cleaned, MaxExtractBytes: DefaultMaxExtractGB << 30, MaxExtractFiles: DefaultMaxExtractFiles}
 }
 
 func (v *Vault) Root() string {
@@ -501,37 +504,6 @@ func (v *Vault) CheckFreeSpace(minFreeBytes int64) error {
 	return nil
 }
 
-func (v *Vault) PruneOldestUntilFree(relDir string, minFreeBytes int64) (int, error) {
-	if minFreeBytes <= 0 {
-		return 0, nil
-	}
-	if err := v.CheckFreeSpace(minFreeBytes); !errors.Is(err, ErrLowDiskSpace) {
-		return 0, err
-	}
-
-	entries, err := v.List(relDir)
-	if err != nil {
-		return 0, err
-	}
-
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].ModTime.Before(entries[j].ModTime)
-	})
-
-	removed := 0
-	for _, entry := range entries {
-		if err := v.Delete(entry.Path); err != nil {
-			continue
-		}
-		removed++
-		if err := v.CheckFreeSpace(minFreeBytes); !errors.Is(err, ErrLowDiskSpace) {
-			return removed, err
-		}
-	}
-
-	return removed, nil
-}
-
 func (v *Vault) EnsureDir(rel string) (string, error) {
 	absPath, _, err := v.Resolve(rel)
 	if err != nil {
@@ -615,7 +587,26 @@ func (v *Vault) FindArchives(rel string) ([]string, error) {
 	return found, err
 }
 
+type extractionWriter struct {
+	ctx context.Context
+	io.Writer
+}
+
+func (w extractionWriter) Write(b []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return w.Writer.Write(b)
+}
+
 func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, error) {
+	return v.ExtractChecked(ctx, relArchive, nil)
+}
+
+func (v *Vault) ExtractChecked(ctx context.Context, relArchive string, check func(string) error) (string, error) {
+	if err := v.CheckFreeSpace(v.MinFreeBytes); err != nil {
+		return "", err
+	}
 	absArchive, normArchive, err := v.Resolve(relArchive)
 	if err != nil {
 		return "", err
@@ -647,18 +638,30 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 	}
 
 	destBaseName := stripArchiveExt(info.Name())
-	parentRel := path.Dir(normArchive)
-	if parentRel == "." {
-		parentRel = ""
-	}
-
-	absDest, err := claimPath(filepath.Dir(absArchive), SanitizeName(destBaseName), "", func(dst string) error {
-		return os.Mkdir(dst, 0o755)
-	})
+	staging, err := v.InternalDir(".magneto-extract")
 	if err != nil {
-		return "", fmt.Errorf("create extract directory: %w", err)
+		return "", err
 	}
-	destRel := path.Join(parentRel, filepath.Base(absDest))
+	absDest, err := os.MkdirTemp(staging, "archive-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(absDest)
+	publish := func() (string, error) {
+		if check != nil {
+			if err := check(absDest); err != nil {
+				return "", err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		dest, err := claimPath(filepath.Dir(absArchive), SanitizeName(destBaseName), "", func(dst string) error { return renameExclusive(absDest, dst) })
+		if err != nil {
+			return "", err
+		}
+		return path.Join(path.Dir(normArchive), filepath.Base(dest)), nil
+	}
 
 	switch extractor := format.(type) {
 	case archives.Extractor:
@@ -671,7 +674,7 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 			}
 
 			fileCount++
-			if fileCount > maxExtractFiles {
+			if fileCount > v.MaxExtractFiles {
 				return ErrArchiveLimit
 			}
 
@@ -721,34 +724,32 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 			if err != nil {
 				return err
 			}
-			defer dst.Close()
-
-			remaining := maxExtractBytes - totalBytes
+			remaining := v.MaxExtractBytes - totalBytes
 			if remaining < 0 {
+				dst.Close()
 				return ErrArchiveLimit
 			}
-			written, err := io.Copy(dst, io.LimitReader(src, remaining+1))
+			written, err := io.Copy(extractionWriter{ctx, v.Writer(dst)}, io.LimitReader(src, remaining+1))
+			err = errors.Join(err, dst.Close())
 			if err != nil {
 				return err
 			}
 			totalBytes += written
-			if totalBytes > maxExtractBytes {
+			if totalBytes > v.MaxExtractBytes {
 				return ErrArchiveLimit
 			}
 
 			return nil
 		})
 		if err != nil {
-			_ = os.RemoveAll(absDest)
 			return "", fmt.Errorf("extract archive: %w", err)
 		}
 
-		return destRel, nil
+		return publish()
 
 	case archives.Decompressor:
 		rc, err := extractor.OpenReader(input)
 		if err != nil {
-			_ = os.RemoveAll(absDest)
 			return "", fmt.Errorf("open compressed stream: %w", err)
 		}
 		defer rc.Close()
@@ -757,25 +758,20 @@ func (v *Vault) ExtractArchive(ctx context.Context, relArchive string) (string, 
 		dstPath := filepath.Join(absDest, outName)
 		dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 		if err != nil {
-			_ = os.RemoveAll(absDest)
 			return "", err
 		}
-		defer dst.Close()
-
-		written, err := io.Copy(dst, io.LimitReader(rc, maxExtractBytes+1))
+		written, err := io.Copy(extractionWriter{ctx, v.Writer(dst)}, io.LimitReader(rc, v.MaxExtractBytes+1))
+		err = errors.Join(err, dst.Close())
 		if err != nil {
-			_ = os.RemoveAll(absDest)
 			return "", fmt.Errorf("decompress file: %w", err)
 		}
-		if written > maxExtractBytes {
-			_ = os.RemoveAll(absDest)
+		if written > v.MaxExtractBytes {
 			return "", ErrArchiveLimit
 		}
 
-		return destRel, nil
+		return publish()
 
 	default:
-		_ = os.RemoveAll(absDest)
 		return "", ErrUnsupportedArchive
 	}
 }
@@ -921,7 +917,6 @@ func (v *Vault) StreamZip(ctx context.Context, relPaths []string, w io.Writer) e
 
 func (v *Vault) StreamZipPlan(ctx context.Context, plan ZipPlan, w io.Writer) error {
 	zw := zip.NewWriter(w)
-	defer zw.Close()
 
 	for _, entry := range plan.Entries {
 		if err := ctx.Err(); err != nil {

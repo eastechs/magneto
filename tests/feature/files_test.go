@@ -128,6 +128,26 @@ func TestZipBundleRespectsSelectedPathsAndSetsExactContentLength(t *testing.T) {
 		t.Fatalf("expected magneto-bundle.zip disposition, got %q", cd)
 	}
 
+	selection := client.NewBrowser().ActingAs(&user).WithoutRedirects().Post("/files/zip", url.Values{"paths[]": {"keep-dir", "keep-file.txt"}, "resumable": {"1"}}).AssertStatus(303)
+	location := selection.Header.Get("Location")
+	if !strings.Contains(location, "selection=") {
+		t.Fatalf("missing bundle redirect %q", location)
+	}
+	browser := client.NewBrowser().ActingAs(&user)
+	if browser.WithHeader("Range", "bytes=-10").Get(location).AssertStatus(206).Body != multiResp.Body[len(multiResp.Body)-10:] {
+		t.Fatal("wrong bundle suffix")
+	}
+	bundle := "/files/zip?paths=keep-dir&paths=keep-file.txt"
+	tag := multiResp.Header.Get("ETag")
+	if tag == "" {
+		t.Fatal("missing ZIP validator")
+	}
+	resumed := client.NewBrowser().ActingAs(&user).WithHeader("Range", "bytes=7-").WithHeader("If-Range", tag).Get(bundle).AssertStatus(206)
+	if resumed.Body != multiResp.Body[7:] {
+		t.Fatal("incorrect ZIP resume bytes")
+	}
+	client.NewBrowser().ActingAs(&user).WithHeader("Range", "bytes=99999-").Get(bundle).AssertStatus(416)
+	client.NewBrowser().ActingAs(&user).WithHeader("Range", "bytes=1-2").WithHeader("If-Range", "stale").Get(bundle).AssertOK()
 	zr, err := zip.NewReader(bytes.NewReader([]byte(multiResp.Body)), int64(len(multiResp.Body)))
 	if err != nil {
 		t.Fatalf("invalid multi-selection zip: %v", err)

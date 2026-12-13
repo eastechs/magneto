@@ -381,9 +381,8 @@
                     </div>
 
                     <p class="note">
-                        Exposes 20 tools covering transfers (magnets, URLs, yt-dlp), vault file management, and RSS
-                        automation. Generate a token inside <strong>Settings → API Token</strong> and click
-                        <strong>Use for Desktop MCP</strong> for one-click setup.
+                        Copy includes a private HTTP client token. Keep the snippet secret. Magneto asks before an agent
+                        changes files, feeds or transfers.
                     </p>
                 </div>
             </div>
@@ -417,6 +416,7 @@
 
             let pollTimer = null;
             let autoStartAttempted = false;
+            let localToken = '';
             let stdioInfo = { command: 'Magneto', args: ['--mcp'] };
 
             function switchTab(name) {
@@ -457,11 +457,13 @@
             }
 
             function renderSnippets() {
+                document.getElementById('copyHttpBtn').disabled = !localToken;
                 const port = Number(mcpPortInput.value) || 42070;
                 const httpCfg = {
                     mcpServers: {
                         magneto: {
                             url: `http://127.0.0.1:${port}/mcp`,
+                            headers: { Authorization: 'Bearer <local client token>' },
                         },
                     },
                 };
@@ -487,7 +489,11 @@
             }
 
             document.getElementById('copyHttpBtn').addEventListener('click', (e) => {
-                void copySnippet(httpSnippetEl.textContent, e.currentTarget);
+                if (!localToken) return;
+                void copySnippet(
+                    httpSnippetEl.textContent.replace('<local client token>', localToken),
+                    e.currentTarget,
+                );
             });
             document.getElementById('copyStdioBtn').addEventListener('click', (e) => {
                 void copySnippet(stdioSnippetEl.textContent, e.currentTarget);
@@ -583,6 +589,8 @@
                 }
                 apiTokenInput.value = '';
                 tokenHint.textContent = res.hasApiToken ? `(saved: ${res.apiTokenPrefix})` : '(not set)';
+                localToken = res.clientToken;
+                if (!res.persisted) tokenHint.textContent = '(in memory only)';
                 renderMcpStatus(res.mcpStatus);
                 renderSnippets();
             });
@@ -641,6 +649,7 @@
                 if (cfg.stdioInfo) {
                     stdioInfo = cfg.stdioInfo;
                 }
+                localToken = cfg.clientToken;
                 renderMcpStatus(cfg.mcpStatus);
                 renderSnippets();
 

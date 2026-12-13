@@ -8,7 +8,9 @@ Type=simple
 User=magneto
 Group=magneto
 WorkingDirectory=/opt/magneto
-ExecStart=/opt/magneto/magneto queue:work --concurrency 3
+Environment=MAGNETO_WORKER_CONCURRENCY=3
+EnvironmentFile=-/opt/magneto/.env
+ExecStart=/opt/magneto/magneto queue:work --concurrency ${MAGNETO_WORKER_CONCURRENCY}
 Restart=on-failure
 RestartSec=3
 
@@ -24,6 +26,10 @@ ProtectControlGroups=true
 ReadWritePaths=/var/lib/magneto -/run/clamav
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LockPersonality=true
+# Restrict native media tools, tracker traffic and subprocesses as well as Go HTTP.
+IPAddressDeny=localhost link-local multicast 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 168.63.129.16/32 192.0.0.0/24 198.18.0.0/15 240.0.0.0/4 fc00::/7 ::/96 64:ff9b::/96 2002::/16
+# systemd-resolved stub on Ubuntu
+IPAddressAllow=127.0.0.53/32
 
 [Install]
 WantedBy=multi-user.target

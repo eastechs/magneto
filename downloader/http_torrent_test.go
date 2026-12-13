@@ -3,6 +3,7 @@ package downloader
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -319,5 +320,19 @@ func TestConcurrentHTTPDownloadsKeepBothPayloads(t *testing.T) {
 		if err != nil || string(data) != out.host {
 			t.Fatalf("incorrect contents for %s: %q, %v", out.res.Name, data, err)
 		}
+	}
+}
+
+func TestDownloadHTTPChecksSpaceBeforeReading(t *testing.T) {
+	v := vault.New(t.TempDir())
+	v.MinFreeBytes = 512 << 20
+	engine := New(Config{Vault: v})
+	body := strings.NewReader("unused")
+	engine.httpClient.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, ContentLength: 1 << 60, Body: io.NopCloser(body)}, nil
+	})
+	_, err := engine.Download(t.Context(), Request{SourceType: SourceURL, Source: "https://example.test/huge.iso"}, nil)
+	if !errors.Is(err, vault.ErrLowDiskSpace) || body.Len() != 6 {
+		t.Fatalf("space check: %v unread=%d", err, body.Len())
 	}
 }

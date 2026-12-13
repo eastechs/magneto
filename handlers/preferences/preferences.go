@@ -2,7 +2,6 @@ package preferences
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 
 	"go.laravel.com/inertia"
@@ -11,6 +10,7 @@ import (
 
 	"app/actions"
 	"app/models"
+	"app/outbound"
 )
 
 type UpdatePreferences struct {
@@ -61,9 +61,8 @@ func Update(r *web.Request) *web.Response {
 		if trimmed == "" {
 			user.WebhookURL = nil
 		} else {
-			parsed, err := url.Parse(trimmed)
-			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-				return web.Invalid("webhook_url", "Enter a valid http(s):// webhook URL.")
+			if !outbound.Webhook(trimmed) {
+				return web.Invalid("webhook_url", "Enter a valid https:// webhook URL.")
 			}
 			user.WebhookURL = &trimmed
 		}

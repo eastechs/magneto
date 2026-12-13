@@ -3,8 +3,19 @@ const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
-const { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, shell, Tray } = require('electron');
-const { runStdioMcpServer, startHttpMcpServer } = require('./mcp');
+const {
+    app,
+    dialog,
+    safeStorage,
+    BrowserWindow,
+    ipcMain,
+    Menu,
+    nativeImage,
+    Notification,
+    shell,
+    Tray,
+} = require('electron');
+const { clientToken, runStdioMcpServer, startHttpMcpServer } = require('./mcp');
 
 const { isServerPage, isSplashPage, serverDestination } = require('./trusted-pages');
 
@@ -50,10 +61,52 @@ function configPath() {
     return path.join(app.getPath('userData'), 'config.json');
 }
 
+function secureStorageAvailable() {
+    return (
+        safeStorage.isEncryptionAvailable() &&
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
+    );
+}
+
+async function approveWrite(method, endpoint, body, origin) {
+    const targets = body?.paths ?? [
+        body?.path,
+        body?.name,
+        body?.destination,
+        body?.target_dir,
+        body?.hours && String(body.hours) + ' hours',
+    ];
+    const details = targets
+        .filter(Boolean)
+        .map((item) => JSON.stringify(item))
+        .join('\n');
+    const { response } = await dialog.showMessageBox({
+        type: 'warning',
+        title: 'Magneto MCP',
+        message: 'Allow this agent to change Magneto?',
+        detail: [origin, method + ' ' + endpoint, details].filter(Boolean).join('\n'),
+        buttons: ['Cancel', 'Allow once'],
+        defaultId: 0,
+        cancelId: 0,
+    });
+    return response === 1;
+}
+
 function loadConfig() {
     try {
         const raw = fs.readFileSync(configPath(), 'utf8');
         const parsed = JSON.parse(raw);
+        if (parsed.encryptedToken) {
+            parsed.apiToken = '';
+            try {
+                if (secureStorageAvailable())
+                    parsed.apiToken = safeStorage.decryptString(Buffer.from(parsed.encryptedToken, 'base64'));
+            } catch {
+                // Keep the configured server even if its keychain entry is unavailable.
+                parsed.mcpEnabled = false;
+            }
+            delete parsed.encryptedToken;
+        }
         config = {
             ...DEFAULT_CONFIG,
             ...parsed,
@@ -62,10 +115,12 @@ function loadConfig() {
     } catch {
         config = { ...DEFAULT_CONFIG };
     }
-    const origin = normalizeServerUrl(process.env.MAGNETO_URL || config.serverUrl) || DEFAULT_CONFIG.serverUrl;
-    if (normalizeServerUrl(config.serverUrl) !== origin) config.apiToken = '';
+    const requestedOrigin = normalizeServerUrl(process.env.MAGNETO_URL || config.serverUrl);
+    const origin = requestedOrigin || DEFAULT_CONFIG.serverUrl;
+    if (!requestedOrigin || normalizeServerUrl(config.serverUrl) !== origin) config.apiToken = '';
     config.serverUrl = origin;
-    if (process.env.MAGNETO_API_TOKEN) {
+    if (config.apiToken && !IS_STDIO_MCP) saveConfigToDisk();
+    if (requestedOrigin && process.env.MAGNETO_API_TOKEN) {
         config.apiToken = process.env.MAGNETO_API_TOKEN.trim();
     }
     config.mcpPort = normalizePort(config.mcpPort) || DEFAULT_CONFIG.mcpPort;
@@ -74,16 +129,27 @@ function loadConfig() {
 function saveConfigToDisk() {
     try {
         fs.mkdirSync(path.dirname(configPath()), { recursive: true });
-        fs.writeFileSync(configPath(), JSON.stringify(config, null, 2), { mode: 0o600 });
+        const { apiToken, ...stored } = config;
+        if (apiToken && apiToken !== process.env.MAGNETO_API_TOKEN?.trim() && secureStorageAvailable()) {
+            stored.encryptedToken = safeStorage.encryptString(apiToken).toString('base64');
+        }
+        const tmp = configPath() + '.' + process.pid;
+        fs.writeFileSync(tmp, JSON.stringify(stored, null, 2), { mode: 0o600 });
+        fs.renameSync(tmp, configPath());
+        return !apiToken || Boolean(stored.encryptedToken);
     } catch {
-        // Best-effort persistence
+        return false;
     }
 }
 
 function normalizeServerUrl(raw) {
     try {
         const parsed = new URL(String(raw || '').trim());
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        if (parsed.username || parsed.password) return null;
+        if (
+            parsed.protocol !== 'https:' &&
+            !(parsed.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname))
+        ) {
             return null;
         }
         return parsed.origin;
@@ -190,6 +256,7 @@ async function reconcileHttpMcpServer() {
             port: config.mcpPort,
             getConfig: () => config,
             ensureServerReady,
+            approveWrite,
         });
         mcpStatus = { running: true, url: httpMcpHandle.url, error: null };
     } catch (err) {
@@ -284,7 +351,12 @@ function deliverTorrentFile(filePath) {
     }
     try {
         const stat = fs.statSync(filePath);
-        if (stat.size > 16 * 1024 * 1024) {
+        const limit = Number(process.env.MAGNETO_TORRENT_METADATA_MB || 32);
+        if (!Number.isSafeInteger(limit) || limit <= 0 || stat.size > limit * 1024 * 1024) {
+            dialog.showErrorBox(
+                'Cannot open torrent',
+                'Check the torrent size and the MAGNETO_TORRENT_METADATA_MB setting (default 32 MiB).',
+            );
             return;
         }
         const base64 = fs.readFileSync(filePath).toString('base64');
@@ -723,7 +795,12 @@ function updateTrayMenu() {
             { label: 'AI Agents (MCP Server)…', click: () => openDesktopSettings('mcp') },
             { label: 'Change Server URL…', click: () => openDesktopSettings('settings') },
             ...(process.platform === 'darwin'
-                ? [{ label: `Start VMPal VM (${config.vmName})`, click: () => void startVmpalVm(config.vmName) }]
+                ? [
+                      {
+                          label: `Start VMPal VM (${config.vmName})`,
+                          click: () => void startVmpalVm(config.vmName),
+                      },
+                  ]
                 : []),
             { type: 'separator' },
             {
@@ -880,8 +957,7 @@ ipcMain.handle('magneto:set-api-token', async (event, token) => {
         return { ok: false, message: 'Token must start with mg_' };
     }
     config.apiToken = clean;
-    config.mcpEnabled = true;
-    saveConfigToDisk();
+    if (!saveConfigToDisk()) return { ok: false, message: 'Secure storage unavailable. Token is in memory only.' };
     const status = await reconcileHttpMcpServer();
     return { ok: true, mcpStatus: status };
 });
@@ -900,6 +976,7 @@ ipcMain.handle('magneto:get-config', (event) => {
         theme: config.theme || 'orange',
         mcpEnabled: Boolean(config.mcpEnabled),
         mcpPort: config.mcpPort,
+        clientToken: clientToken(config),
         hasApiToken: Boolean(config.apiToken),
         apiTokenPrefix: config.apiToken ? `${config.apiToken.slice(0, 10)}••••` : '',
         mcpStatus,
@@ -911,7 +988,7 @@ ipcMain.handle('magneto:save-config', async (event, next) => {
     if (!assertSplashSender(event)) return { ok: false, message: 'Unauthorized' };
     const normalized = normalizeServerUrl(next?.serverUrl);
     if (!normalized) {
-        return { ok: false, message: 'Enter a valid http:// or https:// server URL.' };
+        return { ok: false, message: 'Use HTTPS for remote servers or HTTP on localhost.' };
     }
     if (config.serverUrl !== normalized) {
         config.apiToken = '';
@@ -939,10 +1016,12 @@ ipcMain.handle('magneto:save-mcp-config', async (event, next) => {
     if (next?.clearToken) {
         config.apiToken = '';
     }
-    saveConfigToDisk();
+    const persisted = saveConfigToDisk();
     const status = await reconcileHttpMcpServer();
     return {
         ok: true,
+        clientToken: clientToken(config),
+        persisted,
         mcpStatus: status,
         hasApiToken: Boolean(config.apiToken),
         apiTokenPrefix: config.apiToken ? `${config.apiToken.slice(0, 10)}••••` : '',
@@ -952,10 +1031,14 @@ ipcMain.handle('magneto:save-mcp-config', async (event, next) => {
 ipcMain.handle('magneto:test-mcp-api', async (event) => {
     if (!assertSplashSender(event)) return { ok: false, message: 'Unauthorized' };
     if (!config.apiToken) {
-        return { ok: false, message: 'Save a Magneto API token first (Settings → Generate API token).' };
+        return {
+            ok: false,
+            message: 'Save a Magneto API token first (Settings → Generate API token).',
+        };
     }
     try {
         const res = await fetch(new URL('/api/status', config.serverUrl), {
+            redirect: 'error',
             headers: {
                 Accept: 'application/json',
                 Authorization: `Bearer ${config.apiToken}`,
@@ -1043,6 +1126,7 @@ void app.whenReady().then(async () => {
         await runStdioMcpServer({
             getConfig: () => config,
             ensureServerReady,
+            approveWrite,
         });
         return;
     }

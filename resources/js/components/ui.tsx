@@ -81,22 +81,25 @@ export function ScanStatusBadge({
     engine: string | null;
     summary: string | null;
 }) {
+    const passed = {
+        label: 'No threats detected',
+        style: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+    };
     const map: Record<ScanStatus, { label: string; style: string }> = {
         pending: { label: 'Scan Pending', style: 'border-zinc-800 bg-zinc-900 text-zinc-400' },
         scanning: { label: 'Scanning...', style: 'border-indigo-400/30 bg-indigo-400/10 text-indigo-300' },
-        clean: {
-            label: `Clean${engine ? ` · ${engine}` : ''}`,
-            style: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
-        },
+        clean: passed,
+        segmented: passed,
         infected: { label: 'Threat Detected', style: 'border-red-500/50 bg-red-500/20 text-red-200' },
-        skipped: { label: `Scanner: ${engine || 'noop'}`, style: 'border-zinc-700/80 bg-zinc-900 text-zinc-400' },
+        partial: { label: 'Partial scan', style: 'border-amber-500/30 bg-amber-500/10 text-amber-300' },
+        skipped: { label: 'Unscanned', style: 'border-zinc-700/80 bg-zinc-900 text-zinc-400' },
         failed: { label: 'Scan Failed', style: 'border-amber-500/30 bg-amber-500/10 text-amber-300' },
     };
 
     const item = map[status];
     return (
         <span
-            title={summary ?? undefined}
+            title={summary ?? engine ?? undefined}
             className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${item.style}`}
         >
             {item.label}

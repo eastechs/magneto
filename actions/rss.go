@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,12 +28,12 @@ func PollRSSFeed(ctx context.Context, feed *models.RSSFeed) ([]models.Transfer, 
 	items, err := svc.RSS.Fetch(ctx, feed.URL)
 	feed.LastCheckedAt = &now
 	if err != nil {
-		msg := err.Error()
+		msg := "Unable to fetch or parse feed."
 		feed.LastError = &msg
 		if _, saveErr := db.Table("rss_feeds").WhereEq("id", feed.ID).Update(ctx, db.Values{"last_checked_at": now, "last_error": msg, "updated_at": now}); saveErr != nil {
 			return nil, saveErr
 		}
-		return nil, err
+		return nil, errors.New(msg)
 	}
 	feed.LastError = nil
 
@@ -209,7 +210,11 @@ func fetchRemoteTorrent(ctx context.Context, svc *services.Services, torrentURL 
 		return "", "", nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	mi, err := metainfo.Load(io.LimitReader(resp.Body, 16<<20))
+	reader := &io.LimitedReader{R: resp.Body, N: svc.TorrentBytes + 1}
+	mi, err := metainfo.Load(reader)
+	if reader.N == 0 || resp.ContentLength > svc.TorrentBytes {
+		return "", "", nil, fmt.Errorf("torrent metadata exceeds %d bytes", svc.TorrentBytes)
+	}
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -228,7 +233,7 @@ func fetchRemoteTorrent(ctx context.Context, svc *services.Services, torrentURL 
 	}
 	defer dst.Close()
 
-	if err := mi.Write(dst); err != nil {
+	if err := mi.Write(svc.Vault.Writer(dst)); err != nil {
 		_ = os.Remove(dst.Name())
 		return "", "", nil, err
 	}

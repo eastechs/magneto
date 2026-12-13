@@ -78,17 +78,23 @@ func (v *Vault) SameSharePath(a, b string) (bool, error) {
 }
 
 func (v *Vault) QuarantineLock(id int64) (func(), error) {
+	return v.lock(fmt.Sprintf("transfer-%d.lock", id))
+}
+func (v *Vault) WorkLock(id int64) (func(), error) {
+	return v.lock(fmt.Sprintf("worker-%d.lock", id))
+}
+func (v *Vault) lock(name string) (func(), error) {
 	dir, err := v.InternalDir(".magneto-locks")
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("transfer-%d.lock", id)), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		f.Close()
-		return nil, fmt.Errorf("quarantine operation already in progress or unavailable: %w", err)
+		return nil, fmt.Errorf("transfer operation already in progress or unavailable: %w", err)
 	}
 	return sync.OnceFunc(func() { _ = f.Close() }), nil
 }

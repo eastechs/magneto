@@ -1,4 +1,20 @@
 const http = require('node:http');
+const { createHmac, timingSafeEqual } = require('node:crypto');
+
+function clientToken(cfg) {
+    if (!cfg.apiToken) return '';
+    return createHmac('sha256', cfg.apiToken)
+        .update('magneto:local-mcp:' + cfg.serverUrl)
+        .digest('hex');
+}
+
+function authenticated(req, cfg) {
+    const token = clientToken(cfg);
+    if (!token) return false;
+    const actual = Buffer.from(req.headers.authorization || '');
+    const expected = Buffer.from('Bearer ' + token);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
@@ -12,12 +28,23 @@ function textResult(data, isError = false) {
     };
 }
 
-async function callMagnetoApi({ getConfig, ensureServerReady }, method, endpoint, body) {
+async function callMagnetoApi({ getConfig, ensureServerReady, approveWrite }, method, endpoint, body) {
     const cfg = getConfig();
     if (!cfg.apiToken) {
         throw new Error(
             'Magneto API token is not configured in Magneto Desktop. Open Magneto → Settings → Generate API token, then click "Use for Desktop MCP" (or paste it in Magneto → AI Agents / MCP).',
         );
+    }
+
+    const server = new URL(cfg.serverUrl);
+    if (
+        server.protocol !== 'https:' &&
+        !(server.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(server.hostname))
+    ) {
+        throw new Error('MCP requires HTTPS for remote servers.');
+    }
+    if (method !== 'GET' && !(await approveWrite?.(method, endpoint, body, server.origin))) {
+        throw new Error('Magneto change was not authorized.');
     }
 
     if (ensureServerReady) {
@@ -32,7 +59,7 @@ async function callMagnetoApi({ getConfig, ensureServerReady }, method, endpoint
         Accept: 'application/json',
         Authorization: `Bearer ${cfg.apiToken}`,
     };
-    const init = { method, headers };
+    const init = { method, headers, redirect: 'error' };
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(body);
@@ -243,8 +270,13 @@ function createMagnetoMcpServer(deps) {
         'Extract an archive (.zip, .tar.*, .rar, .7z) inside the Magneto vault into a sibling folder.',
         {
             path: z.string().min(1).describe('Relative path of the archive file in the vault.'),
+            operation: z
+                .string()
+                .regex(/^[0-9a-f]{32}$/)
+                .optional()
+                .describe('Pass the operation returned for a queued extraction to check its result.'),
         },
-        wrap(({ path: relPath }) => api('POST', '/api/files/extract', { path: relPath })),
+        wrap(({ path: relPath, operation }) => api('POST', '/api/files/extract', { path: relPath, operation })),
     );
 
     server.tool(
@@ -252,9 +284,16 @@ function createMagnetoMcpServer(deps) {
         'Generate a temporary signed expiring download URL for a single file in the Magneto vault.',
         {
             path: z.string().min(1).describe('Relative path of the file in the vault.'),
+            operation: z
+                .string()
+                .regex(/^[0-9a-f]{32}$/)
+                .optional()
+                .describe('Pass the operation returned for a queued share to check its result.'),
             hours: z.number().int().min(1).max(168).optional().describe('Expiration in hours (1-168, default 24).'),
         },
-        wrap(({ path: relPath, hours }) => api('POST', '/api/files/share', { path: relPath, hours: hours || 24 })),
+        wrap(({ path: relPath, hours, operation }) =>
+            api('POST', '/api/files/share', { path: relPath, hours: hours || 24, operation }),
+        ),
     );
 
     server.tool(
@@ -391,7 +430,7 @@ function isAllowedLocalHost(hostHeader) {
     return /^(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?$/i.test(hostHeader || '');
 }
 
-function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
+function startHttpMcpServer({ port, getConfig, ensureServerReady, approveWrite }) {
     return new Promise((resolve, reject) => {
         const httpServer = http.createServer(async (req, res) => {
             if (!isAllowedLocalHost(req.headers.host)) {
@@ -413,7 +452,13 @@ function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
 
             if (req.method === 'GET' && url.pathname === '/health') {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ ok: true, server: 'magneto-mcp', endpoint: `http://127.0.0.1:${port}/mcp` }));
+                res.end(
+                    JSON.stringify({
+                        ok: true,
+                        server: 'magneto-mcp',
+                        endpoint: `http://127.0.0.1:${port}/mcp`,
+                    }),
+                );
                 return;
             }
 
@@ -423,6 +468,11 @@ function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
                 return;
             }
 
+            const cfg = { ...getConfig() };
+            if (!authenticated(req, cfg)) {
+                res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
+                return;
+            }
             if (req.method !== 'POST') {
                 res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST' });
                 res.end(
@@ -437,7 +487,11 @@ function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
 
             try {
                 const parsedBody = await readJsonBody(req);
-                const mcpServer = createMagnetoMcpServer({ getConfig, ensureServerReady });
+                const mcpServer = createMagnetoMcpServer({
+                    getConfig: () => cfg,
+                    ensureServerReady,
+                    approveWrite,
+                });
                 const transport = new StreamableHTTPServerTransport({
                     sessionIdGenerator: undefined,
                 });
@@ -455,7 +509,10 @@ function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
                     res.end(
                         JSON.stringify({
                             jsonrpc: '2.0',
-                            error: { code: -32603, message: err instanceof Error ? err.message : 'Internal error' },
+                            error: {
+                                code: -32603,
+                                message: err instanceof Error ? err.message : 'Internal error',
+                            },
                             id: null,
                         }),
                     );
@@ -479,13 +536,14 @@ function startHttpMcpServer({ port, getConfig, ensureServerReady }) {
     });
 }
 
-async function runStdioMcpServer({ getConfig, ensureServerReady }) {
-    const mcpServer = createMagnetoMcpServer({ getConfig, ensureServerReady });
+async function runStdioMcpServer({ getConfig, ensureServerReady, approveWrite }) {
+    const mcpServer = createMagnetoMcpServer({ getConfig, ensureServerReady, approveWrite });
     const transport = new StdioServerTransport();
     await mcpServer.connect(transport);
 }
 
 module.exports = {
+    clientToken,
     createMagnetoMcpServer,
     startHttpMcpServer,
     runStdioMcpServer,

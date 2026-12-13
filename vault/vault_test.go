@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -274,5 +275,37 @@ func TestInternalStorageIsNotReachableViaAliases(t *testing.T) {
 	}
 	if _, _, err := v.Resolve(".MAGNETO-TRASH"); err == nil {
 		t.Fatal("accepted case variant of internal storage")
+	}
+}
+
+func TestGuardedWriterProtectsDiskReserve(t *testing.T) {
+	v := vault.New(t.TempDir())
+	v.MinFreeBytes = 1 << 60
+	dst, err := os.CreateTemp(v.Root(), "budget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if n, err := v.Writer(dst).Write([]byte("data")); !errors.Is(err, vault.ErrLowDiskSpace) || n != 0 {
+		t.Fatalf("unexpected write %d %v", n, err)
+	}
+}
+
+func TestConfiguredExtractionBudget(t *testing.T) {
+	for _, limit := range []string{"bytes", "entries"} {
+		root := t.TempDir()
+		v := vault.New(root)
+		createZip(t, filepath.Join(root, "test.zip"), map[string]string{"a": "abc", "b": "def"})
+		if limit == "bytes" {
+			v.MaxExtractBytes = 5
+		} else {
+			v.MaxExtractFiles = 1
+		}
+		if _, err := v.ExtractArchive(t.Context(), "test.zip"); !errors.Is(err, vault.ErrArchiveLimit) {
+			t.Fatalf("%s: %v", limit, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "test")); !os.IsNotExist(err) {
+			t.Fatal("partial extraction left behind")
+		}
 	}
 }

@@ -64,7 +64,7 @@ export type TransferStatus =
     | 'cancelled'
     | 'quarantined';
 
-export type ScanStatus = 'pending' | 'scanning' | 'clean' | 'infected' | 'skipped' | 'failed';
+export type ScanStatus = 'pending' | 'scanning' | 'clean' | 'segmented' | 'partial' | 'infected' | 'skipped' | 'failed';
 
 export type TorrentFile = {
     path: string;
@@ -285,7 +285,9 @@ export type MagnetoDesktopBridge = {
     setActiveCount: (count: number) => void;
     setTheme?: (theme: AccentTheme) => void;
     notify?: (payload: { title: string; body: string; route?: string }) => void;
-    setApiToken?: (token: string) => Promise<{ ok: boolean; mcpStatus?: { running: boolean; url: string | null } }>;
+    setApiToken?: (
+        token: string,
+    ) => Promise<{ ok: boolean; message?: string; mcpStatus?: { running: boolean; url: string | null } }>;
     openServerSettings: () => void;
     openMcpSettings?: () => void;
     onOpenNewTransfer: (cb: () => void) => () => void;

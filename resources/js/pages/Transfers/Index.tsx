@@ -40,10 +40,10 @@ export default function Index({ transfers }: Props) {
         }
     }, []);
 
-    const activeTransfers = transfers.filter((t) => isActiveTransfer(t.status));
-    const completedCount = transfers.filter((t) => t.status === 'completed').length;
+    const activeTransfers = transfers.filter((t) => isActiveTransfer(t.status) || t.scan_status === 'scanning');
+    const completedCount = transfers.filter((t) => t.status === 'completed' && t.scan_status !== 'scanning').length;
     const finishedClearableCount = transfers.filter(
-        (t) => !isActiveTransfer(t.status) && t.status !== 'quarantined',
+        (t) => !isActiveTransfer(t.status) && t.status !== 'quarantined' && t.scan_status !== 'scanning',
     ).length;
     const totalSpeed = activeTransfers.reduce((sum, t) => sum + (t.download_speed || 0), 0);
 
@@ -62,7 +62,12 @@ export default function Index({ transfers }: Props) {
     }, [activeTransfers.length, start, stop]);
 
     function handleDelete(transfer: Transfer, deleteFiles: boolean) {
-        const suffix = deleteFiles ? '?delete_files=1' : '';
+        const suffix =
+            transfer.scan_status === 'scanning' && !isActiveTransfer(transfer.status)
+                ? '?cancel_scan=1'
+                : deleteFiles
+                  ? '?delete_files=1'
+                  : '';
         router.delete(`/transfers/${transfer.id}${suffix}`, { preserveScroll: true });
     }
 
@@ -71,7 +76,12 @@ export default function Index({ transfers }: Props) {
     }
 
     function handleRescan(transfer: Transfer) {
-        router.post(`/transfers/${transfer.id}/scan`, {}, { preserveScroll: true });
+        const release = transfer.status === 'quarantined' && transfer.scan_status === 'segmented';
+        router.post(
+            `/transfers/${transfer.id}/scan${release ? '?release_sections=1' : ''}`,
+            {},
+            { preserveScroll: true },
+        );
     }
 
     function handleClearFinished() {
@@ -139,7 +149,7 @@ export default function Index({ transfers }: Props) {
                 ) : (
                     <div className="space-y-3">
                         {transfers.map((transfer) => {
-                            const active = isActiveTransfer(transfer.status);
+                            const active = isActiveTransfer(transfer.status) || transfer.scan_status === 'scanning';
                             const openTarget = transfer.extracted_path || transfer.destination_path || '';
                             const openHref = openTarget ? `/files?path=${encodeURIComponent(openTarget)}` : '/files';
 
@@ -223,19 +233,20 @@ export default function Index({ transfers }: Props) {
                                                         Files
                                                     </Link>
                                                     <a
-                                                        href={`/files/zip?path=${encodeURIComponent(
+                                                        href={`/files/download?bundle=1&path=${encodeURIComponent(
                                                             transfer.extracted_path || transfer.destination_path,
                                                         )}`}
                                                         className="inline-flex items-center gap-1.5 rounded-lg bg-accent-400 px-2.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-accent-300 transition"
                                                     >
                                                         <Download className="h-3.5 w-3.5" />
-                                                        Download ZIP
+                                                        Download
                                                     </a>
                                                     <Button
                                                         type="button"
                                                         variant="ghost"
                                                         size="sm"
                                                         title="Re-run threat scan"
+                                                        disabled={transfer.scan_status === 'scanning'}
                                                         onClick={() => handleRescan(transfer)}
                                                     >
                                                         <ShieldCheck className="h-3.5 w-3.5" />
@@ -255,7 +266,7 @@ export default function Index({ transfers }: Props) {
                                                 </Button>
                                             )}
 
-                                            {transfer.status === 'quarantined' && (
+                                            {transfer.status === 'quarantined' && !active && (
                                                 <>
                                                     <Button
                                                         type="button"
@@ -264,7 +275,9 @@ export default function Index({ transfers }: Props) {
                                                         onClick={() => handleRescan(transfer)}
                                                     >
                                                         <ShieldCheck className="h-3.5 w-3.5" />
-                                                        Re-scan
+                                                        {transfer.scan_status === 'segmented'
+                                                            ? 'Re-scan and release'
+                                                            : 'Re-scan'}
                                                     </Button>
                                                     <Button
                                                         type="button"
@@ -294,6 +307,7 @@ export default function Index({ transfers }: Props) {
                                                     variant="ghost"
                                                     size="sm"
                                                     title="Remove from transfer history (keeps files)"
+                                                    disabled={transfer.scan_status === 'scanning'}
                                                     onClick={() => handleDelete(transfer, false)}
                                                 >
                                                     <Trash2 className="h-3.5 w-3.5 text-zinc-400" />
@@ -323,6 +337,26 @@ export default function Index({ transfers }: Props) {
                                         </div>
                                     )}
 
+                                    {transfer.status === 'quarantined' && transfer.scan_status === 'segmented' && (
+                                        <p className="mt-2 text-xs leading-5 text-amber-200">
+                                            Still quarantined. Section scans can miss threats that require the whole
+                                            file. Only re-scan and release if you trust the source.
+                                        </p>
+                                    )}
+                                    {transfer.scan_status === 'segmented' && (
+                                        <details className="mt-2 text-xs leading-5 text-zinc-400">
+                                            <summary className="w-fit cursor-pointer hover:text-zinc-200">
+                                                Scanned in sections
+                                            </summary>
+                                            <p className="break-words">{transfer.scan_summary}</p>
+                                        </details>
+                                    )}
+                                    {(transfer.scan_status === 'partial' || transfer.scan_status === 'skipped') &&
+                                        transfer.scan_summary && (
+                                            <p className="mt-2 break-words text-xs leading-5 text-amber-200/90">
+                                                {transfer.scan_summary}
+                                            </p>
+                                        )}
                                     {transfer.error_message && (
                                         <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-200">
                                             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400 mt-0.5" />
@@ -341,11 +375,31 @@ export default function Index({ transfers }: Props) {
 
 function SourceTypePill({ type }: { type: Transfer['source_type'] }) {
     const config = {
-        magnet: { icon: Magnet, label: 'Magnet', color: 'text-accent-300 bg-accent-400/10 border-accent-400/20' },
-        torrent: { icon: FileArchive, label: 'Torrent', color: 'text-sky-300 bg-sky-400/10 border-sky-400/20' },
-        url: { icon: Globe, label: 'URL', color: 'text-emerald-300 bg-emerald-400/10 border-emerald-400/20' },
-        media: { icon: Video, label: 'Media', color: 'text-rose-300 bg-rose-500/10 border-rose-500/20' },
-        upload: { icon: FileUp, label: 'Upload', color: 'text-purple-300 bg-purple-400/10 border-purple-400/20' },
+        magnet: {
+            icon: Magnet,
+            label: 'Magnet',
+            color: 'text-accent-300 bg-accent-400/10 border-accent-400/20',
+        },
+        torrent: {
+            icon: FileArchive,
+            label: 'Torrent',
+            color: 'text-sky-300 bg-sky-400/10 border-sky-400/20',
+        },
+        url: {
+            icon: Globe,
+            label: 'URL',
+            color: 'text-emerald-300 bg-emerald-400/10 border-emerald-400/20',
+        },
+        media: {
+            icon: Video,
+            label: 'Media',
+            color: 'text-rose-300 bg-rose-500/10 border-rose-500/20',
+        },
+        upload: {
+            icon: FileUp,
+            label: 'Upload',
+            color: 'text-purple-300 bg-purple-400/10 border-purple-400/20',
+        },
     }[type];
 
     const Icon = config.icon;

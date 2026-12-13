@@ -26,7 +26,7 @@ func Store(r *web.Request) *web.Response {
 
 	created, pollErr := actions.PollRSSFeed(r, &feed)
 	for _, tr := range created {
-		if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID}); err != nil {
+		if _, err := queue.Dispatch(r, jobs.NewProcessTransfer(r, tr.ID)); err != nil {
 			return web.Fail(err)
 		}
 	}

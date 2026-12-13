@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -12,8 +13,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"app/outbound"
 	"app/vault"
 )
 
@@ -88,6 +91,20 @@ func (e *MagnetoEngine) downloadMedia(ctx context.Context, req Request, onProgre
 		return Result{}, errors.New("downloader: media URL must use http or https")
 	}
 
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" || parsed.User != nil || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return Result{}, outbound.ErrPrivate
+	}
+	// Re-check all initial answers. Native follow-up requests also need OS egress controls.
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(ips) == 0 {
+		return Result{}, errors.New("media host lookup failed")
+	}
+	for _, addr := range ips {
+		if !outbound.Public(addr) {
+			return Result{}, outbound.ErrPrivate
+		}
+	}
 	bin := strings.TrimSpace(e.ytdlpBin)
 	if bin == "" {
 		bin = "yt-dlp"
@@ -103,23 +120,17 @@ func (e *MagnetoEngine) downloadMedia(ctx context.Context, req Request, onProgre
 		return Result{}, err
 	}
 
-	downloadsDir, err := e.vault.InternalDir(".magneto-downloads")
-	if err != nil {
+	stageDir := filepath.Join(req.stage, "media")
+	if err := os.MkdirAll(stageDir, 0700); err != nil {
 		return Result{}, err
 	}
-	stageDir, err := os.MkdirTemp(downloadsDir, fmt.Sprintf("ytdlp-%d-", req.TransferID))
-	if err != nil {
-		return Result{}, fmt.Errorf("create yt-dlp staging dir: %w", err)
-	}
-	defer os.RemoveAll(stageDir)
-
 	args := []string{
-		"--newline",
-		"--no-playlist",
+		"--ignore-config", "--no-plugin-dirs", "--no-overwrites", "--newline",
+		"--no-playlist", "--continue",
 		"--restrict-filenames",
 		"--no-color",
 		"--paths", "temp:" + stageDir,
-		"--paths", "home:" + absDestDir,
+		"--paths", "home:" + stageDir,
 		"--output", "%(title).140s [%(id)s].%(ext)s",
 		"--progress-template", "download:MAGNETO_PROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s",
 		"--print", "after_move:MAGNETO_FILE|%(filepath)s",
@@ -137,12 +148,15 @@ func (e *MagnetoEngine) downloadMedia(ctx context.Context, req Request, onProgre
 	}
 
 	if e.downloadLimitKBps > 0 {
-		args = append(args, "--limit-rate", fmt.Sprintf("%dK", e.downloadLimitKBps))
+		args = append(args, "--limit-rate", fmt.Sprintf("%d", e.mediaRate()))
 	}
 
 	args = append(args, "--", req.Source)
 
 	cmd := exec.CommandContext(ctx, resolvedBin, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + stageDir, "TMPDIR=" + stageDir, "LANG=C.UTF-8"}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return Result{}, fmt.Errorf("yt-dlp stdout pipe: %w", err)
@@ -155,8 +169,8 @@ func (e *MagnetoEngine) downloadMedia(ctx context.Context, req Request, onProgre
 
 	var (
 		finalFile string
-		lastErr   string
-		lastEmit  time.Time
+
+		lastEmit time.Time
 	)
 
 	scanner := bufio.NewScanner(stdout)
@@ -182,9 +196,6 @@ func (e *MagnetoEngine) downloadMedia(ctx context.Context, req Request, onProgre
 			continue
 		}
 
-		if strings.HasPrefix(line, "ERROR:") {
-			lastErr = strings.TrimSpace(strings.TrimPrefix(line, "ERROR:"))
-		}
 	}
 
 	waitErr := cmd.Wait()
@@ -192,9 +203,7 @@ func (e *MagnetoEngine) downloadMedia(ctx context.Context, req Request, onProgre
 		return Result{}, ctx.Err()
 	}
 	if waitErr != nil {
-		if lastErr != "" {
-			return Result{}, fmt.Errorf("yt-dlp: %s", lastErr)
-		}
+
 		return Result{}, fmt.Errorf("yt-dlp failed: %w", waitErr)
 	}
 
@@ -202,11 +211,21 @@ func (e *MagnetoEngine) downloadMedia(ctx context.Context, req Request, onProgre
 		return Result{}, errors.New("yt-dlp finished without reporting an output file path")
 	}
 
-	info, err := os.Stat(finalFile)
+	if filepath.Dir(filepath.Clean(finalFile)) != stageDir {
+		return Result{}, vault.ErrInvalidPath
+	}
+	info, err := os.Lstat(finalFile)
 	if err != nil {
 		return Result{}, fmt.Errorf("stat yt-dlp output: %w", err)
 	}
 
+	if !info.Mode().IsRegular() {
+		return Result{}, vault.ErrInvalidPath
+	}
+	finalFile, err = vault.MoveUnique(finalFile, absDestDir, vault.SanitizeName(info.Name()))
+	if err != nil {
+		return Result{}, err
+	}
 	destRel, err := e.vault.Relative(finalFile)
 	if err != nil || destRel == "" {
 		return Result{}, fmt.Errorf("resolve yt-dlp output path: %w", err)

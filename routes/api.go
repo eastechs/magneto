@@ -3,7 +3,6 @@ package routes
 import (
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
-	"go.laravel.com/config"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
@@ -24,26 +23,27 @@ import (
 	"app/handlers/trash"
 )
 
-func API(route *routing.Router, cfg *config.Config) {
+func API(route *routing.Router, limits FileLimits) {
 	route.Get("/version", version)
 
 	route.Middleware(auth.Via(apitokens.User)).Group(func(route *routing.Router) {
 		route.Get("/status", apistatus.Show)
 
 		route.Get("/transfers", transfers.Index)
-		route.Post("/transfers", transfers.Store).Limits(web.Limits{Uploads: 512 << 20})
+		route.Post("/transfers", transfers.Store).Limits(web.Limits{Uploads: limits.UploadBytes}).Timeout(limits.Timeout)
 		route.Post("/transfers/clear-completed", transfercleanups.Store)
 		route.Delete("/transfers/{transfer}", transfers.Destroy)
 		route.Post("/transfers/{transfer}/retry", transferretries.Store)
-		route.Post("/transfers/{transfer}/scan", transferscans.Store)
+		route.Post("/transfers/{transfer}/scan", transferscans.Store).Timeout(limits.Timeout)
 
 		route.Get("/files", files.Index)
 		route.Delete("/files", files.Destroy)
 		route.Post("/folders", folders.Store)
 		route.Post("/files/rename", filemoves.Rename)
 		route.Post("/files/move", filemoves.Move)
-		route.Post("/files/extract", fileextractions.Store)
-		route.Post("/files/share", fileshares.Store)
+		route.Post("/files/extract", fileextractions.Store).Timeout(limits.Timeout)
+		route.Post("/files/share", fileshares.Store).Timeout(limits.Timeout)
+		route.Delete("/files/share", fileshares.Destroy)
 
 		route.Get("/rss", rssfeeds.Index)
 		route.Post("/rss", rssfeeds.Store)

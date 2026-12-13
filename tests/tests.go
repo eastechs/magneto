@@ -23,6 +23,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"FEATURE_STORE":                "memory",
 			"INERTIA_SSR":                  "false",
 			"MAGNETO_STORAGE_PATH":         filepath.Join(tmpDir, "vault"),
+			"MAGNETO_ALLOW_UNSCANNED":      "true",
 			"MAGNETO_SCANNER_DRIVER":       "noop",
 			"MAGNETO_AUTO_EXTRACT_DEFAULT": "true",
 			"MAIL_MAILER":                  "log",

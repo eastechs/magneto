@@ -2,9 +2,9 @@
 set -euo pipefail
 
 # Idempotent setup script run inside the Ubuntu VM (VMPal or DigitalOcean Droplet).
-# Expects the release files (magneto binary, public/, deploy/) in /tmp/magneto-release.
+# Expects the release files (magneto binary, public/, deploy/) in a private staging directory.
 
-RELEASE_DIR="${1:-/tmp/magneto-release}"
+RELEASE_DIR="${1:?provide a private release directory}"
 APP_DIR="/opt/magneto"
 DATA_DIR="/var/lib/magneto"
 
@@ -17,7 +17,11 @@ echo "==> Preparing directories..."
 sudo mkdir -p "$APP_DIR" "$DATA_DIR/vault"
 
 echo "==> Stopping services if running..."
-sudo systemctl stop magneto-worker magneto-web 2>/dev/null || true
+for unit in magneto-scheduler.timer magneto-scheduler.service magneto-worker.service magneto-web.service; do
+    if sudo systemctl is-active --quiet "$unit"; then
+        sudo systemctl stop "$unit"
+    fi
+done
 
 echo "==> Installing binary and frontend assets..."
 sudo install -m 0755 "$RELEASE_DIR/magneto" "$APP_DIR/magneto"
@@ -30,12 +34,18 @@ if [ ! -f "$APP_DIR/.env" ]; then
     sudo chmod 0600 "$APP_DIR/.env"
 fi
 
-sudo chown -R magneto:magneto "$APP_DIR" "$DATA_DIR"
+sudo chown -R root:root "$APP_DIR"
+sudo chown magneto:magneto "$APP_DIR/.env"
+sudo chmod 0600 "$APP_DIR/.env"
+# Changing ownership also changes ctime, which identifies files for shares and RSS cleanup.
+sudo find "$DATA_DIR" \( ! -user magneto -o ! -group magneto \) -exec chown -h magneto:magneto {} +
 
 if sudo -u magneto grep -qE '^APP_KEY=$' "$APP_DIR/.env"; then
     echo "==> Generating APP_KEY..."
     sudo -u magneto bash -c "cd '$APP_DIR' && ./magneto key:generate"
 fi
+sudo chown root:magneto "$APP_DIR/.env"
+sudo chmod 0640 "$APP_DIR/.env"
 
 echo "==> Running database migrations..."
 sudo -u magneto bash -c "cd '$APP_DIR' && ./magneto migrate --force"

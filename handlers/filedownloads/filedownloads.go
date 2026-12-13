@@ -8,6 +8,7 @@ import (
 
 	"go.laravel.com/web"
 
+	"app/handlers/filebundles"
 	"app/handlers/vaultaccess"
 	"app/services"
 )
@@ -40,6 +41,9 @@ func Show(r *web.Request) *web.Response {
 			return web.Abort(http.StatusNotFound)
 		}
 		return web.Fail(err)
+	}
+	if info.IsDir() && r.URL.Query().Get("bundle") == "1" {
+		return filebundles.Show(r)
 	}
 	if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return web.Abort(http.StatusBadRequest)

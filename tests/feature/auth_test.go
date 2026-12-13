@@ -3,10 +3,12 @@ package feature_test
 import (
 	"net/url"
 	"testing"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"app/actions"
 	"app/database/factories"
 	"app/tests"
 )
@@ -17,6 +19,7 @@ func TestFirstRunRedirectsLoginToOwnerSetupAndLocksAfterFirstUser(t *testing.T) 
 	client.Get("/login").AssertRedirect("/register")
 
 	client.Post("/register", url.Values{
+		"setup_code":            {actions.SetupCode(client.Context(), false)},
 		"name":                  {"Dave"},
 		"email":                 {"dave@example.com"},
 		"password":              {"supersecret123"},
@@ -66,7 +69,8 @@ func TestRedirectsPreserveHTTPSBehindReverseProxy(t *testing.T) {
 func TestPublicSignupReservesASingleOwnerSlot(t *testing.T) {
 	client := tests.New(t)
 	client.Post("/register", url.Values{
-		"name": {"First"}, "email": {"owner@example.test"}, "password": {"test-password"}, "password_confirmation": {"test-password"},
+		"setup_code": {actions.SetupCode(client.Context(), false)},
+		"name":       {"First"}, "email": {"owner@example.test"}, "password": {"test-password"}, "password_confirmation": {"test-password"},
 	}).AssertAuthenticated()
 	client.AssertDatabaseHas("users", db.Values{"email": "owner@example.test", "registration_owner": true})
 	second := client.Create(factories.User)
@@ -74,4 +78,14 @@ func TestPublicSignupReservesASingleOwnerSlot(t *testing.T) {
 	if err := model.Save(client.Context(), &second); !db.IsUniqueViolation(err) {
 		t.Fatalf("expected database to reject second signup owner, got %v", err)
 	}
+}
+
+func TestOwnerCodeRequiredAndExpires(t *testing.T) {
+	client := tests.New(t)
+	form := url.Values{"name": {"Owner"}, "email": {"owner@example.test"}, "password": {"password123"}, "password_confirmation": {"password123"}}
+	client.Post("/register", form).AssertInvalid("setup_code").AssertGuest()
+	form.Set("setup_code", actions.SetupCode(client.Context(), false))
+	client.Travel(21 * time.Minute)
+	client.Post("/register", form).AssertInvalid("setup_code").AssertGuest()
+	client.AssertDatabaseCount("users", 0)
 }

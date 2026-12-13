@@ -222,7 +222,7 @@ func TestCompletionWebhookSignsPayloadAndTestEndpointDelivers(t *testing.T) {
 	if err := json.Unmarshal(requests[1].body, &decoded); err != nil {
 		t.Fatalf("decode webhook payload: %v", err)
 	}
-	if decoded.Transfer.Name != "done.txt" || !strings.Contains(decoded.Content, "done.txt") {
+	if decoded.Transfer.ID != tr.ID || !strings.HasPrefix(decoded.Transfer.Name, "Transfer #") || strings.Contains(string(requests[1].body), "done.txt") {
 		t.Fatalf("unexpected webhook payload: %+v", decoded)
 	}
 

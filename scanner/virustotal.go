@@ -28,7 +28,7 @@ func NewVirusTotal(apiKey string) *VirusTotal {
 	return &VirusTotal{
 		apiKey:  strings.TrimSpace(apiKey),
 		baseURL: defaultVirusTotalBaseURL,
-		client:  &http.Client{Timeout: 30 * time.Second},
+		client:  &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
@@ -70,7 +70,7 @@ func (v *VirusTotal) Scan(ctx context.Context, absPath string) (Result, error) {
 			unknownCount++
 			continue
 		}
-		if malicious > 0 {
+		if malicious > 0 || suspicious > 0 {
 			detail := fmt.Sprintf("%s: %d malicious (%d suspicious) engines on VirusTotal", filepath.Base(filePath), malicious, suspicious)
 			return Result{Status: StatusInfected, Engine: v.Name(), Summary: detail, Threats: []string{detail}}, nil
 		}
@@ -94,8 +94,8 @@ type vtFileResponse struct {
 	Data struct {
 		Attributes struct {
 			LastAnalysisStats struct {
-				Malicious  int `json:"malicious"`
-				Suspicious int `json:"suspicious"`
+				Malicious  *int `json:"malicious"`
+				Suspicious *int `json:"suspicious"`
 			} `json:"last_analysis_stats"`
 		} `json:"attributes"`
 	} `json:"data"`
@@ -111,7 +111,7 @@ func (v *VirusTotal) lookupHash(ctx context.Context, sha256Hex string) (maliciou
 
 	resp, err := v.client.Do(req)
 	if err != nil {
-		return 0, 0, false, fmt.Errorf("virustotal request: %w", err)
+		return 0, 0, false, errors.New("virustotal request failed")
 	}
 	defer resp.Body.Close()
 
@@ -131,7 +131,10 @@ func (v *VirusTotal) lookupHash(ctx context.Context, sha256Hex string) (maliciou
 	}
 
 	stats := decoded.Data.Attributes.LastAnalysisStats
-	return stats.Malicious, stats.Suspicious, true, nil
+	if stats.Malicious == nil || stats.Suspicious == nil || *stats.Malicious < 0 || *stats.Suspicious < 0 {
+		return 0, 0, false, errors.New("incomplete VirusTotal results")
+	}
+	return *stats.Malicious, *stats.Suspicious, true, nil
 }
 
 func hashFileSHA256(absPath string) (string, error) {

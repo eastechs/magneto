@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"app/outbound"
 )
 
 type Item struct {
@@ -27,7 +29,7 @@ type Client struct {
 
 func NewClient() *Client {
 	return &Client{
-		HTTP: &http.Client{Timeout: 30 * time.Second},
+		HTTP: outbound.Client(30 * time.Second),
 	}
 }
 

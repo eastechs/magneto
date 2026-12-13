@@ -14,7 +14,10 @@ mkdir -p "$DATA_DIR/vault" "$LOG_DIR" "$RUN_DIR"
 if ! id -u magneto >/dev/null 2>&1; then
     useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin magneto
 fi
-chown -R magneto:magneto "$DATA_DIR"
+find "$DATA_DIR" \( ! -user magneto -o ! -group magneto \) -exec chown -h magneto:magneto {} +
+workers=$(sed -n 's/^MAGNETO_WORKER_CONCURRENCY=//p' "$APP_DIR/.env" | tail -1)
+workers=${workers:-3}
+[[ "$workers" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid MAGNETO_WORKER_CONCURRENCY" >&2; exit 1; }
 
 # Start ClamAV daemon if installed and not already running...
 if command -v clamd >/dev/null 2>&1; then
@@ -60,7 +63,7 @@ start_supervised() {
 }
 
 start_supervised "web" "magneto serve" "$APP_DIR/magneto serve"
-start_supervised "worker" "magneto queue:work" "$APP_DIR/magneto queue:work --concurrency 3"
+start_supervised "worker" "magneto queue:work" "$APP_DIR/magneto queue:work --concurrency $workers"
 start_supervised "scheduler" "schedule:run" "while true; do '$APP_DIR/magneto' schedule:run; sleep 60; done"
 
 echo "Magneto services started (logs in $LOG_DIR)."

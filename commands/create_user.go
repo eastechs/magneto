@@ -2,55 +2,69 @@ package commands
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"flag"
+	"io"
+	"os"
 	"strings"
 
 	"go.laravel.com/console"
-	"go.laravel.com/date"
-	"go.laravel.com/hash"
 	"go.laravel.com/model"
 
+	"app/actions"
 	"app/models"
 )
 
 type CreateUser struct {
-	DisplayName string `flag:"name" help:"Display name for the account"`
-	Email       string `flag:"email" help:"Email address for login"`
-	Password    string `flag:"password" help:"Account password (min 8 characters)"`
+	PasswordStdin bool
+	DisplayName   string
+	Email         string
+}
+
+func (cmd *CreateUser) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&cmd.PasswordStdin, "password-stdin", false, "Read the owner password from standard input")
+	flags.StringVar(&cmd.DisplayName, "name", "", "Display name for the owner")
+	flags.StringVar(&cmd.Email, "email", "", "Email address for login")
 }
 
 func (*CreateUser) Name() string        { return "user:create" }
-func (*CreateUser) Description() string { return "Create a Magneto user account" }
+func (*CreateUser) Description() string { return "Create the first Magneto owner account" }
 
 func (cmd *CreateUser) Run(ctx context.Context, c *console.Console) error {
 	email := strings.ToLower(strings.TrimSpace(cmd.Email))
 	name := strings.TrimSpace(cmd.DisplayName)
-	password := cmd.Password
-
-	if email == "" || len(password) < 8 {
-		return fmt.Errorf("provide --email and --password (at least 8 characters)")
+	count, err := model.Query[models.User]().Count(ctx)
+	if err != nil {
+		return err
+	}
+	if count != 0 {
+		return errors.New("registration is closed")
+	}
+	if email == "" {
+		return errors.New("provide --email")
 	}
 	if name == "" {
 		name = strings.Split(email, "@")[0]
 	}
-
-	hashed, err := hash.Make(ctx, password)
+	var password string
+	if cmd.PasswordStdin {
+		data, readErr := io.ReadAll(io.LimitReader(os.Stdin, 75))
+		if readErr != nil {
+			return readErr
+		}
+		password = strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
+	} else {
+		password, err = c.Secret(ctx, "Choose a password", console.Required())
+	}
 	if err != nil {
 		return err
 	}
-
-	now := date.Now(ctx)
-	user := models.User{
-		Name:            name,
-		Email:           email,
-		EmailVerifiedAt: &now,
-		Password:        hashed,
+	if len(password) < 8 || len(password) > 72 {
+		return errors.New("password must be 8 to 72 bytes")
 	}
-	if err := model.Create(ctx, &user); err != nil {
+	if _, err := actions.CreateOwner(ctx, name, email, password); err != nil {
 		return err
 	}
-
-	c.Line(fmt.Sprintf("Created user %s (%s)", user.Name, user.Email))
-
+	c.Success("Created Magneto owner.")
 	return nil
 }

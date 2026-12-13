@@ -192,8 +192,8 @@ export default function Form({ feed }: Props) {
                                 className="mt-0.5 h-4 w-4 rounded accent-accent-400"
                             />
                             <span>
-                                If I run out of space, make room by deleting the oldest files in the download folder{' '}
-                                <strong className="text-accent-300">PERMANENTLY</strong>. BEWARE! This is powerful.
+                                When space is low, permanently delete this feed&apos;s oldest unchanged files in this
+                                folder. Other files and folders are kept.
                             </span>
                         </label>
                     </div>

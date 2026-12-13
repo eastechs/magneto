@@ -12,6 +12,7 @@ import (
 
 	"github.com/anacrolix/torrent/metainfo"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
@@ -186,6 +187,9 @@ func Store(r *web.Request) *web.Response {
 
 		ext := strings.ToLower(filepath.Ext(upload.Name))
 		if ext == ".torrent" {
+			if upload.Size > svc.TorrentBytes {
+				return web.Invalid("source", fmt.Sprintf("Torrent metadata exceeds %d MiB.", svc.TorrentBytes>>20))
+			}
 			sourceType = models.SourceTorrent
 			savedPath, torrentName, torrentHash, saveErr := saveUploadedTorrent(svc.Vault, upload)
 			if saveErr != nil {
@@ -228,7 +232,7 @@ func Store(r *web.Request) *web.Response {
 		if err := model.Create(r, &tr); err != nil {
 			return web.Fail(err)
 		}
-		if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID}); err != nil {
+		if _, err := queue.Dispatch(r, jobs.NewProcessTransfer(r, tr.ID)); err != nil {
 			return web.Fail(err)
 		}
 		created = append(created, tr)
@@ -282,7 +286,7 @@ func Store(r *web.Request) *web.Response {
 		if err := model.Create(r, &tr); err != nil {
 			return web.Fail(err)
 		}
-		if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: tr.ID}); err != nil {
+		if _, err := queue.Dispatch(r, jobs.NewProcessTransfer(r, tr.ID)); err != nil {
 			return web.Fail(err)
 		}
 		created = append(created, tr)
@@ -310,20 +314,39 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if r.URL.Query().Get("cancel_scan") == "1" {
+		if !transfer.IsRescanning() {
+			return web.Invalid("transfer", "Re-scan already finished.")
+		}
+		if err := actions.CancelRescan(r, transfer.ID); err != nil {
+			return web.Fail(err)
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			return web.JSON(map[string]string{"status": "cancelling"})
+		}
+		return web.RedirectRoute("dashboard")
+	}
 	unlock, err := actions.LockTransfer(r, &transfer)
 	if err != nil {
 		return web.Fail(err)
 	}
 	defer unlock()
 
+	if transfer.IsRescanning() {
+		return web.Invalid("transfer", "Wait for the re-scan to finish.")
+	}
 	var opts DeleteTransferOptions
 	_ = r.QueryInto(&opts)
 
 	if transfer.IsActive() && transfer.Status != models.TransferQueued {
-		transfer.Status = models.TransferCancelling
-		if err := model.Save(r, &transfer); err != nil {
+		changed, err := db.Table("transfers").WhereEq("id", transfer.ID).WhereIn("status", []string{models.TransferDownloading, models.TransferFetchingMetadata, models.TransferScanning, models.TransferExtracting, models.TransferCancelling}).Update(r, db.Values{"status": models.TransferCancelling})
+		if err != nil {
 			return web.Fail(err)
 		}
+		if changed == 0 {
+			return web.Invalid("transfer", "Transfer already finished.")
+		}
+		transfer.Status = models.TransferCancelling
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			return web.JSON(map[string]any{"status": "cancelling", "transfer": transfer})
 		}
@@ -364,6 +387,9 @@ func Destroy(r *web.Request) *web.Response {
 		}
 	}
 
+	if err := services.From(r).Vault.ForgetTransfer(transfer.ID); err != nil {
+		return web.Fail(err)
+	}
 	if err := model.Delete(r, &transfer); err != nil {
 		return web.Fail(err)
 	}
@@ -419,7 +445,7 @@ func saveUploadedTorrent(v *vault.Vault, upload *web.Upload) (savedPath string, 
 	}
 	defer dst.Close()
 
-	if err := mi.Write(dst); err != nil {
+	if err := mi.Write(v.Writer(dst)); err != nil {
 		_ = os.Remove(dst.Name())
 		return "", "", nil, err
 	}
@@ -452,7 +478,7 @@ func saveUploadedFile(v *vault.Vault, targetDir string, upload *web.Upload) (str
 	}
 	defer os.Remove(dst.Name())
 
-	written, copyErr := io.Copy(dst, src)
+	written, copyErr := io.Copy(v.Writer(dst), src)
 	closeErr := dst.Close()
 	if copyErr != nil {
 		return "", 0, copyErr

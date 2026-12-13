@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
+	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
 	"app/commands"
@@ -27,26 +28,25 @@ import (
 )
 
 func Options() laravel.Options {
+	var files routes.FileLimits
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
+			files = routes.FileLimits{UploadBytes: services.UploadBytes(env), TorrentBytes: services.TorrentBytes(env), Timeout: services.FileTimeout(env)}
 			if _, ok := env.Lookup("SERVER_PORT"); !ok && !cfg.App.Cloud {
 				cfg.Server.Port = 42080
 			}
 		},
 		Routes: laravel.Routes{
-			Web:      routes.Web,
-			API:      routes.API,
+			Web:      func(r *routing.Router, _ *config.Config) { routes.Web(r, files) },
+			API:      func(r *routing.Router, _ *config.Config) { routes.API(r, files) },
 			Channels: routes.Channels,
 			Health:   "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
-			// Trust loopback and private-network reverse proxies (Herd, Docker, local Caddy/Nginx)...
+			// Only the local reverse proxy may supply forwarding headers.
 			m.Proxies = []string{
 				"127.0.0.1",
 				"::1",
-				"10.0.0.0/8",
-				"172.16.0.0/12",
-				"192.168.0.0/16",
 			}
 
 			m.Web.Append(auth.Session[models.User]{})

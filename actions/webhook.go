@@ -10,8 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -19,6 +19,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/outbound"
 	"app/services"
 )
 
@@ -31,16 +32,13 @@ type WebhookPayload struct {
 }
 
 type WebhookTransfer struct {
-	ID              int64   `json:"id"`
-	Name            string  `json:"name"`
-	Status          string  `json:"status"`
-	SourceType      string  `json:"source_type"`
-	TotalBytes      int64   `json:"total_bytes"`
-	DestinationPath *string `json:"destination_path"`
-	ExtractedPath   *string `json:"extracted_path"`
-	ScanStatus      string  `json:"scan_status"`
-	ScanEngine      *string `json:"scan_engine"`
-	ErrorMessage    *string `json:"error_message"`
+	ID         int64   `json:"id"`
+	Name       string  `json:"name"`
+	Status     string  `json:"status"`
+	SourceType string  `json:"source_type"`
+	TotalBytes int64   `json:"total_bytes"`
+	ScanStatus string  `json:"scan_status"`
+	ScanEngine *string `json:"scan_engine"`
 }
 
 func DispatchTransferWebhook(ctx context.Context, transfer *models.Transfer) {
@@ -63,7 +61,11 @@ func DispatchTransferWebhook(ctx context.Context, transfer *models.Transfer) {
 	}
 
 	event := "transfer." + transfer.Status
-	summary := formatWebhookSummary(transfer)
+	display := *transfer
+	if !services.From(ctx).WebhookIncludeNames {
+		display.Name = fmt.Sprintf("Transfer #%d", transfer.ID)
+	}
+	summary := formatWebhookSummary(&display)
 
 	payload := WebhookPayload{
 		Event:     event,
@@ -71,24 +73,22 @@ func DispatchTransferWebhook(ctx context.Context, transfer *models.Transfer) {
 		Content:   summary,
 		Text:      summary,
 		Transfer: WebhookTransfer{
-			ID:              transfer.ID,
-			Name:            transfer.Name,
-			Status:          transfer.Status,
-			SourceType:      transfer.SourceType,
-			TotalBytes:      transfer.TotalBytes,
-			DestinationPath: transfer.DestinationPath,
-			ExtractedPath:   transfer.ExtractedPath,
-			ScanStatus:      transfer.ScanStatus,
-			ScanEngine:      transfer.ScanEngine,
-			ErrorMessage:    transfer.ErrorMessage,
+			ID:         transfer.ID,
+			Name:       display.Name,
+			Status:     transfer.Status,
+			SourceType: transfer.SourceType,
+			TotalBytes: transfer.TotalBytes,
+			ScanStatus: transfer.ScanStatus,
+			ScanEngine: transfer.ScanEngine,
 		},
 	}
 
-	_, _ = PostWebhook(ctx, *user.WebhookURL, secret, payload)
+	if status, err := PostWebhook(ctx, *user.WebhookURL, secret, payload); err != nil {
+		slog.Warn("webhook delivery failed", "transfer_id", transfer.ID, "http_status", status)
+	}
 }
 
 func SendTestWebhook(ctx context.Context, rawURL, secret string) (int, error) {
-	dest := "Downloads/Sample_Test_File.zip"
 	engine := services.From(ctx).Scanner.Name()
 	summary := "Magneto test webhook — transfer completion notifications are connected."
 	payload := WebhookPayload{
@@ -97,14 +97,13 @@ func SendTestWebhook(ctx context.Context, rawURL, secret string) (int, error) {
 		Content:   summary,
 		Text:      summary,
 		Transfer: WebhookTransfer{
-			ID:              0,
-			Name:            "Sample Test Transfer",
-			Status:          models.TransferCompleted,
-			SourceType:      models.SourceURL,
-			TotalBytes:      1048576,
-			DestinationPath: &dest,
-			ScanStatus:      models.ScanClean,
-			ScanEngine:      &engine,
+			ID:         0,
+			Name:       "Sample Test Transfer",
+			Status:     models.TransferCompleted,
+			SourceType: models.SourceURL,
+			TotalBytes: 1048576,
+			ScanStatus: models.ScanClean,
+			ScanEngine: &engine,
 		},
 	}
 
@@ -113,9 +112,8 @@ func SendTestWebhook(ctx context.Context, rawURL, secret string) (int, error) {
 
 func PostWebhook(ctx context.Context, rawURL, secret string, payload WebhookPayload) (int, error) {
 	rawURL = strings.TrimSpace(rawURL)
-	parsed, err := url.Parse(rawURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return 0, errors.New("webhook URL must be a valid http(s):// URL")
+	if !outbound.Webhook(rawURL) {
+		return 0, errors.New("webhook URL must be a valid https:// URL")
 	}
 
 	body, err := json.Marshal(payload)
@@ -142,12 +140,12 @@ func PostWebhook(ctx context.Context, rawURL, secret string, payload WebhookPayl
 
 	client := services.From(ctx).WebhookHTTP
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		return 0, errors.New("webhook client is unavailable")
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, errors.New("webhook delivery failed")
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -166,9 +164,6 @@ func formatWebhookSummary(t *models.Transfer) string {
 	case models.TransferQuarantined:
 		return fmt.Sprintf("Magneto quarantined infected transfer: %s", t.Name)
 	case models.TransferFailed:
-		if t.ErrorMessage != nil && *t.ErrorMessage != "" {
-			return fmt.Sprintf("Magneto transfer failed: %s — %s", t.Name, *t.ErrorMessage)
-		}
 		return fmt.Sprintf("Magneto transfer failed: %s", t.Name)
 	default:
 		return fmt.Sprintf("Magneto transfer update (%s): %s", t.Status, t.Name)

@@ -2,9 +2,9 @@ package routes
 
 import (
 	"net/http"
+	"time"
 
 	"go.laravel.com/auth"
-	"go.laravel.com/config"
 	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -35,7 +35,13 @@ import (
 	"app/handlers/trash"
 )
 
-func Web(route *routing.Router, cfg *config.Config) {
+type FileLimits struct {
+	UploadBytes  int64
+	TorrentBytes int64
+	Timeout      time.Duration
+}
+
+func Web(route *routing.Router, limits FileLimits) {
 	route.Get("/", func(r *web.Request) *web.Response {
 		if auth.Check(r) {
 			return web.RedirectRoute("files.index")
@@ -61,15 +67,15 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/transfers", transfers.Index).Name("dashboard")
 		route.Get("/transfers/summary", transfers.Summary).Name("transfers.summary")
 		route.Post("/transfers", transfers.Store).
-			Limits(web.Limits{Uploads: 512 << 20}).
+			Limits(web.Limits{Uploads: limits.UploadBytes}).Timeout(limits.Timeout).
 			Name("transfers.store")
 		route.Post("/transfers/clear-completed", transfercleanups.Store).Name("transfers.clear")
 		route.Delete("/transfers/{transfer}", transfers.Destroy).Name("transfers.destroy")
 		route.Post("/transfers/{transfer}/retry", transferretries.Store).Name("transfers.retry")
-		route.Post("/transfers/{transfer}/scan", transferscans.Store).Name("transfers.scan")
+		route.Post("/transfers/{transfer}/scan", transferscans.Store).Timeout(limits.Timeout).Name("transfers.scan")
 
 		route.Post("/torrents/inspect", torrentinspections.Store).
-			Limits(web.Limits{Uploads: 32 << 20}).
+			Limits(web.Limits{Uploads: limits.TorrentBytes}).
 			Name("torrents.inspect")
 
 		route.Get("/files", files.Index).Name("files.index")
@@ -79,10 +85,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/files/move", filemoves.Move).Name("files.move")
 		route.Get("/files/download", filedownloads.Show).Name("files.download")
 		route.Get("/files/preview", filepreviews.Show).Name("files.preview")
-		route.Post("/files/share", fileshares.Store).Name("files.share")
+		route.Post("/files/share", fileshares.Store).Timeout(limits.Timeout).Name("files.share")
+		route.Delete("/files/share", fileshares.Destroy).Name("files.share.destroy")
 		route.Get("/files/zip", filebundles.Show).Name("files.zip")
 		route.Post("/files/zip", filebundles.Store).Name("files.zip.selection")
-		route.Post("/files/extract", fileextractions.Store).Name("files.extract")
+		route.Post("/files/extract", fileextractions.Store).Timeout(limits.Timeout).Name("files.extract")
 
 		route.Get("/rss", rssfeeds.Index).Name("rss.index")
 		route.Get("/rss/create", rssfeeds.Create).Name("rss.create")

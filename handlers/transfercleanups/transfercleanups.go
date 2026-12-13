@@ -11,6 +11,7 @@ import (
 
 	"app/actions"
 	"app/models"
+	"app/services"
 )
 
 func Store(r *web.Request) *web.Response {
@@ -59,6 +60,9 @@ func clearFinished(r *web.Request, t *models.Transfer) (bool, error) {
 	defer unlock()
 	if t.IsActive() || t.Status == models.TransferQuarantined {
 		return false, nil
+	}
+	if err := services.From(r).Vault.ForgetTransfer(t.ID); err != nil {
+		return false, err
 	}
 	if err := model.Delete(r, t); err != nil {
 		return false, err

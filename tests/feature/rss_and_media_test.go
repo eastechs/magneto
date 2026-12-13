@@ -4,12 +4,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -210,54 +207,6 @@ func TestRSSFeedOnlyNewAndKeywordFiltering(t *testing.T) {
 		Delete("/rss/" + itoa64(feed.ID)).
 		AssertRedirect("/rss")
 	client.AssertDatabaseMissing("rss_feeds", db.Values{"id": feed.ID})
-}
-
-func TestVaultPruneOldestRemovesOldestEntriesFirst(t *testing.T) {
-	client := tests.New(t)
-	svc := services.From(client.Context())
-
-	dir, err := svc.Vault.EnsureDir("Shows")
-	if err != nil {
-		t.Fatalf("EnsureDir: %v", err)
-	}
-
-	oldest := filepath.Join(dir, "01-oldest.bin")
-	newer := filepath.Join(dir, "02-newer.bin")
-	internal := filepath.Join(dir, ".magneto-keep")
-
-	if err := os.WriteFile(oldest, make([]byte, 4096), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(newer, make([]byte, 4096), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(internal, []byte("internal"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	oldTime := time.Now().Add(-2 * time.Hour)
-	newTime := time.Now().Add(-10 * time.Minute)
-	_ = os.Chtimes(oldest, oldTime, oldTime)
-	_ = os.Chtimes(newer, newTime, newTime)
-
-	// Ask for an impossibly large free space requirement so it prunes visible files in oldest-first order
-	// while never touching internal .magneto* files...
-	removed, err := svc.Vault.PruneOldestUntilFree("Shows", 1<<60)
-	if err != nil {
-		t.Fatalf("PruneOldestUntilFree: %v", err)
-	}
-	if removed != 2 {
-		t.Fatalf("expected 2 entries pruned, got %d", removed)
-	}
-	if _, err := os.Stat(oldest); !os.IsNotExist(err) {
-		t.Fatalf("expected oldest file to be deleted, err=%v", err)
-	}
-	if _, err := os.Stat(newer); !os.IsNotExist(err) {
-		t.Fatalf("expected newer file to be deleted, err=%v", err)
-	}
-	if _, err := os.Stat(internal); err != nil {
-		t.Fatalf("expected internal .magneto* file to be preserved: %v", err)
-	}
 }
 
 func itoa64(v int64) string {

@@ -5,9 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
+	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"go.laravel.com/cache"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
@@ -177,8 +181,53 @@ func LockTransfer(ctx context.Context, t *models.Transfer) (func(), error) {
 	return unlock, nil
 }
 
+func rescanKey(id int64) string { return fmt.Sprintf("cancel-rescan:%d", id) }
+
+func CancelRescan(ctx context.Context, id int64) error {
+	return cache.Put(ctx, rescanKey(id), true, services.From(ctx).TransferTimeout)
+}
+func ResetRescan(ctx context.Context, id int64) error { return cache.Forget(ctx, rescanKey(id)) }
+
+func FinishRescan(ctx context.Context, id int64, allowSections bool) error {
+	t := models.Transfer{ID: id}
+	unlock, err := LockTransfer(ctx, &t)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if !t.IsRescanning() {
+		return nil
+	}
+	work, stop := context.WithCancel(ctx)
+	defer stop()
+	cancelled := func() bool { flag, _, _ := cache.Get[bool](ctx, rescanKey(id)); return flag }
+	if cancelled() {
+		stop()
+	} else {
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-work.Done():
+					return
+				case <-ticker.C:
+					if cancelled() {
+						stop()
+						return
+					}
+				}
+			}
+		}()
+	}
+	err = rescanLocked(work, &t, allowSections)
+	if work.Err() != nil && ctx.Err() == nil && cancelled() {
+		_, err = db.Table("transfers").WhereEq("id", id).WhereEq("scan_status", models.ScanScanning).Update(ctx, db.Values{"scan_status": models.ScanFailed, "scan_summary": "Re-scan cancelled."})
+	}
+	return err
+}
+
 func RescanTransfer(ctx context.Context, t *models.Transfer) error {
-	v := services.From(ctx).Vault
 	unlock, err := LockTransfer(ctx, t)
 	if err != nil {
 		return err
@@ -187,6 +236,11 @@ func RescanTransfer(ctx context.Context, t *models.Transfer) error {
 	if t.IsActive() {
 		return errors.New("transfer is still active")
 	}
+	return rescanLocked(ctx, t, false)
+}
+
+func rescanLocked(ctx context.Context, t *models.Transfer, allowSections bool) error {
+	v := services.From(ctx).Vault
 	if t.Status != models.TransferQuarantined {
 		if err := ScanTransfer(ctx, t); err != nil {
 			return err
@@ -204,6 +258,7 @@ func RescanTransfer(ctx context.Context, t *models.Transfer) error {
 	if len(entries) == 0 {
 		return errors.New("no quarantined payload is available")
 	}
+	var segmented *string
 	for _, e := range entries {
 		if e.State == missing {
 			return fmt.Errorf("quarantined payload %q is missing", e.OriginalPath)
@@ -216,7 +271,17 @@ func RescanTransfer(ctx context.Context, t *models.Transfer) error {
 			return err
 		}
 		scanAbsolute(ctx, t, abs)
+		if t.ScanStatus == models.ScanSegmented {
+			segmented = t.ScanSummary
+			continue
+		}
 		if t.ScanStatus != models.ScanClean {
+			return model.Save(ctx, t)
+		}
+	}
+	if segmented != nil {
+		t.ScanStatus, t.ScanSummary = models.ScanSegmented, segmented
+		if !allowSections {
 			return model.Save(ctx, t)
 		}
 	}
@@ -284,4 +349,36 @@ func DeleteQuarantined(ctx context.Context, t *models.Transfer) error {
 		}
 		return model.Delete(tx, t)
 	})
+}
+
+// Store infected derived content directly in quarantine. Its future restore name
+// is unique because no public destination has been claimed during extraction.
+func quarantineExtraction(ctx context.Context, t *models.Transfer, staged string) error {
+	v := services.From(ctx).Vault
+	unlock, err := v.QuarantineLock(t.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	restore := path.Join(path.Dir(*t.DestinationPath), filepath.Base(staged))
+	t.ExtractedPath = &restore
+	entries, err := recordDetection(ctx, t)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.OriginalPath != restore {
+			continue
+		}
+		dst, err := v.HeldPath(entry.ID)
+		if err != nil {
+			return err
+		}
+		if err := os.Rename(staged, dst); err != nil {
+			return err
+		}
+		_, err = movePending(ctx, entries)
+		return err
+	}
+	return errors.New("no quarantine entry for staged directory")
 }

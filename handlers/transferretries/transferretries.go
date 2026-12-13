@@ -1,7 +1,9 @@
 package transferretries
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"go.laravel.com/auth"
@@ -13,6 +15,7 @@ import (
 	"app/actions"
 	"app/jobs"
 	"app/models"
+	"app/services"
 )
 
 func Store(r *web.Request) *web.Response {
@@ -39,16 +42,28 @@ func Store(r *web.Request) *web.Response {
 		return web.RedirectRoute("dashboard")
 	}
 
-	if transfer.SourceType != models.SourceUpload {
-		transfer.DestinationPath = nil
+	if transfer.Status == models.TransferCompleted && transfer.SourceType != models.SourceUpload {
+		// A deliberate repeat of a successful download requests a new copy.
+		transfer.DestinationPath, transfer.ExtractedPath = nil, nil
+		transfer.DownloadedBytes, transfer.Progress = 0, 0
 	}
-	transfer.ExtractedPath = nil
+	if transfer.DestinationPath != nil && transfer.SourceType != models.SourceUpload {
+		abs, _, err := services.From(r).Vault.Resolve(*transfer.DestinationPath)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if _, err = os.Stat(abs); os.IsNotExist(err) {
+			transfer.DestinationPath = nil
+			transfer.ExtractedPath = nil
+		} else if err != nil {
+			return web.Fail(err)
+		}
+	}
 	transfer.ScanStatus = models.ScanPending
 	transfer.ScanEngine = nil
 	transfer.ScanSummary = nil
 	transfer.Status = models.TransferQueued
-	transfer.Progress = 0
-	transfer.DownloadedBytes = 0
+
 	transfer.DownloadSpeed = 0
 	transfer.Peers = 0
 	transfer.ErrorMessage = nil
@@ -58,8 +73,8 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	unlock()
-	if _, err := queue.Dispatch(r, jobs.ProcessTransfer{TransferID: transfer.ID}); err != nil {
-		return web.Fail(err)
+	if _, err := queue.Dispatch(r, jobs.NewProcessTransfer(r, transfer.ID)); err != nil {
+		return web.Fail(errors.Join(err, actions.FailTransfer(r, transfer.ID, err)))
 	}
 
 	if strings.HasPrefix(r.URL.Path, "/api/") {

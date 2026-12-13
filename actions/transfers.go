@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 
 	"app/downloader"
@@ -22,6 +23,53 @@ import (
 )
 
 func ProcessTransfer(ctx context.Context, transferID int64) error {
+	return processTransfer(ctx, transferID, false)
+}
+
+func RunTransfer(ctx context.Context, id int64) error { return processTransfer(ctx, id, true) }
+
+func FailTransfer(ctx context.Context, id int64, cause error) error {
+	t, err := model.Find[models.Transfer](ctx, id)
+	if err != nil {
+		return err
+	}
+	if !t.IsActive() || t.IsRescanning() {
+		return nil
+	}
+	if t.Status == models.TransferCancelling {
+		return markCancelled(ctx, &t)
+	}
+	if t.ScanStatus == models.ScanScanning {
+		t.ScanStatus = models.ScanFailed
+	}
+	return markFailed(ctx, &t, cause)
+}
+
+// A progress callback or phase transition must never undo a concurrent stop.
+func saveStage(ctx context.Context, t *models.Transfer) error {
+	return db.Transaction(ctx, func(tx context.Context) error {
+		current, err := model.Query[models.Transfer]().WhereEq("id", t.ID).LockForUpdate().First(tx)
+		if err != nil {
+			return err
+		}
+		if current.Status == models.TransferCancelling || current.Status == models.TransferCancelled {
+			t.Status = models.TransferCancelled
+			t.DownloadSpeed, t.Peers = 0, 0
+			t.CompletedAt = nil
+			if t.ScanStatus == models.ScanScanning {
+				t.ScanStatus = models.ScanPending
+			}
+		}
+		return model.Save(tx, t)
+	})
+}
+
+func processTransfer(ctx context.Context, transferID int64, retry bool) error {
+	unlock, err := services.From(ctx).Vault.WorkLock(transferID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	rows, err := model.Query[models.Transfer]().WhereEq("id", transferID).Get(ctx)
 	if err != nil {
 		return err
@@ -31,7 +79,7 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 	}
 	transfer := rows[0]
 
-	if !transfer.IsActive() {
+	if !transfer.IsActive() || transfer.IsRescanning() {
 		return nil
 	}
 	if transfer.Status == models.TransferCancelling {
@@ -39,11 +87,52 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 	}
 
 	svc := services.From(ctx)
-	dlCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	work, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-work.Done():
+				return
+			case <-ticker.C:
+				if err := svc.Vault.CheckFreeSpace(svc.MinFreeBytes); err != nil {
+					cancel(err)
+					return
+				}
+				cur, err := model.Query[models.Transfer]().WhereEq("id", transferID).Get(work)
+				if err == nil && (len(cur) == 0 || cur[0].Status == models.TransferCancelling || cur[0].Status == models.TransferCancelled) {
+					cancel(context.Canceled)
+					return
+				}
+			}
+		}
+	}()
+	fail := func(cause error) error {
+		check, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer done()
+		latest, err := model.Query[models.Transfer]().WhereEq("id", transferID).Get(check)
+		if err != nil {
+			return err
+		}
+		if len(latest) == 0 {
+			return nil
+		}
+		if latest[0].Status == models.TransferCancelling || latest[0].Status == models.TransferCancelled {
+			return markCancelled(check, &transfer)
+		}
+		if reason := context.Cause(work); reason != nil {
+			cause = reason
+		}
+		if retry && !errors.Is(cause, vault.ErrLowDiskSpace) {
+			return cause
+		}
+		return markFailed(check, &transfer, cause)
+	}
 
 	// Step 1: Download (unless it was a direct file upload already placed in the vault)...
-	if transfer.SourceType != models.SourceUpload {
+	if transfer.SourceType != models.SourceUpload && (transfer.DestinationPath == nil || *transfer.DestinationPath == "") {
 		if err := ensureSpaceForTransfer(ctx, svc, &transfer); err != nil {
 			return markFailed(ctx, &transfer, err)
 		}
@@ -53,7 +142,7 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 			transfer.Status = models.TransferFetchingMetadata
 		}
 		transfer.ErrorMessage = nil
-		if err := model.Save(ctx, &transfer); err != nil {
+		if err := saveStage(ctx, &transfer); err != nil || transfer.Status == models.TransferCancelled {
 			return err
 		}
 
@@ -62,28 +151,7 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 			_ = json.Unmarshal([]byte(*transfer.SelectedFiles), &selectedFiles)
 		}
 
-		// Watch for external cancellation even while blocked on metadata fetch or stalled I/O...
-		watchDone := make(chan struct{})
-		go func() {
-			ticker := time.NewTicker(1500 * time.Millisecond)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-watchDone:
-					return
-				case <-dlCtx.Done():
-					return
-				case <-ticker.C:
-					cur, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(ctx)
-					if findErr != nil || len(cur) == 0 || cur[0].Status == models.TransferCancelling || cur[0].Status == models.TransferCancelled {
-						cancel()
-						return
-					}
-				}
-			}
-		}()
-
-		res, dlErr := svc.Downloader.Download(dlCtx, downloader.Request{
+		res, dlErr := svc.Downloader.Download(work, downloader.Request{
 			TransferID:    transfer.ID,
 			SourceType:    downloader.SourceType(transfer.SourceType),
 			Source:        transfer.Source,
@@ -91,12 +159,9 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 			MediaFormat:   transfer.MediaFormat,
 			SelectedFiles: selectedFiles,
 		}, func(p downloader.Progress) {
-			cur, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(ctx)
-			if findErr != nil || len(cur) == 0 || cur[0].Status == models.TransferCancelling || cur[0].Status == models.TransferCancelled {
-				cancel()
+			if work.Err() != nil {
 				return
 			}
-
 			if p.Name != "" {
 				transfer.Name = p.Name
 			}
@@ -120,25 +185,15 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 				}
 				transfer.Progress = pct
 			}
-			_ = model.Save(ctx, &transfer)
+			_, err := db.Table("transfers").WhereEq("id", transfer.ID).WhereIn("status", []string{models.TransferDownloading, models.TransferFetchingMetadata}).Update(work, db.Values{
+				"name": transfer.Name, "info_hash": transfer.InfoHash, "status": transfer.Status, "progress": transfer.Progress, "downloaded_bytes": transfer.DownloadedBytes, "total_bytes": transfer.TotalBytes, "download_speed": transfer.DownloadSpeed, "peers": transfer.Peers, "updated_at": date.Now(ctx),
+			})
+			if err != nil && work.Err() == nil {
+				cancel(err)
+			}
 		})
-		close(watchDone)
-
 		if dlErr != nil {
-			checkCtx, checkCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer checkCancel()
-
-			latest, findErr := model.Query[models.Transfer]().WhereEq("id", transfer.ID).Get(checkCtx)
-			if findErr == nil && len(latest) == 0 {
-				return nil
-			}
-			if findErr == nil && (latest[0].Status == models.TransferCancelling || latest[0].Status == models.TransferCancelled) {
-				return markCancelled(checkCtx, &latest[0])
-			}
-			if errors.Is(dlErr, context.Canceled) {
-				return markFailed(checkCtx, &transfer, errors.New("transfer was interrupted — click Retry to restart"))
-			}
-			return markFailed(checkCtx, &transfer, dlErr)
+			return fail(dlErr)
 		}
 
 		if res.Name != "" {
@@ -161,23 +216,35 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 		transfer.DownloadSpeed = 0
 		transfer.Peers = 0
 		transfer.Progress = 100
-		if err := model.Save(ctx, &transfer); err != nil {
+		if err := saveStage(ctx, &transfer); err != nil || transfer.Status == models.TransferCancelled {
 			return err
 		}
 
 	}
 
+	// Capture feed ownership before a potentially slow scan or extraction.
+	feedVersion, err := feedFileVersion(ctx, &transfer)
+	if err != nil {
+		return markFailed(ctx, &transfer, err)
+	}
+
+	if work.Err() != nil {
+		return fail(work.Err())
+	}
 	// Step 2: Threat scan downloaded payload...
 	transfer.Status = models.TransferScanning
 	transfer.ScanStatus = models.ScanScanning
-	if err := model.Save(ctx, &transfer); err != nil {
+	if err := saveStage(ctx, &transfer); err != nil || transfer.Status == models.TransferCancelled {
 		return err
 	}
-	if err := ScanTransfer(ctx, &transfer); err != nil {
-		return markFailed(ctx, &transfer, err)
+	if err := ScanTransfer(work, &transfer); err != nil {
+		return fail(err)
+	}
+	if work.Err() != nil && transfer.ScanStatus != models.ScanInfected {
+		return fail(work.Err())
 	}
 	if transfer.ScanStatus == models.ScanFailed {
-		return markFailed(ctx, &transfer, fmt.Errorf("threat scan failed: %s", *transfer.ScanSummary))
+		return fail(fmt.Errorf("threat scan failed: %s", *transfer.ScanSummary))
 	}
 	if transfer.ScanStatus == models.ScanInfected {
 		if err := QuarantineTransfer(ctx, &transfer); err != nil {
@@ -190,13 +257,18 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 	// Step 3: Auto-extract archives if enabled...
 	if transfer.AutoExtract && transfer.DestinationPath != nil && *transfer.DestinationPath != "" {
 		archivesFound, err := svc.Vault.FindArchives(*transfer.DestinationPath)
-		if err == nil && len(archivesFound) > 0 {
-			if spaceErr := ensureSpaceForTransfer(ctx, svc, &transfer); spaceErr != nil {
-				msg := fmt.Sprintf("Downloaded, but skipped extraction: %v", spaceErr)
+		if err != nil {
+			return fail(err)
+		}
+		if len(archivesFound) > 0 {
+			if transfer.ScanStatus != models.ScanClean && transfer.ScanStatus != models.ScanSegmented && !(transfer.ScanStatus == models.ScanSkipped && svc.AllowUnscanned) {
+				msg := "Skipped automatic extraction because the scan was inconclusive."
 				transfer.ErrorMessage = &msg
+			} else if spaceErr := ensureSpaceForTransfer(ctx, svc, &transfer); spaceErr != nil {
+				return fail(spaceErr)
 			} else {
 				transfer.Status = models.TransferExtracting
-				if err := model.Save(ctx, &transfer); err != nil {
+				if err := saveStage(ctx, &transfer); err != nil || transfer.Status == models.TransferCancelled {
 					return err
 				}
 
@@ -206,11 +278,50 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 				}
 				var extracted []extractedPair
 				for _, archiveRel := range archivesFound {
-					extractedRel, extractErr := svc.Vault.ExtractArchive(ctx, archiveRel)
-					if extractErr != nil {
-						msg := fmt.Sprintf("Downloaded, but extraction of %s failed: %v", path.Base(archiveRel), extractErr)
+					previousStatus, previousSummary := transfer.ScanStatus, transfer.ScanSummary
+					extractedRel, extractErr := svc.Vault.ExtractChecked(work, archiveRel, func(staged string) error {
+						scanAbsolute(work, &transfer, staged)
+						switch transfer.ScanStatus {
+						case models.ScanInfected:
+							if err := quarantineExtraction(ctx, &transfer, staged); err != nil {
+								return err
+							}
+							return ErrUnverified
+						case models.ScanFailed:
+							return ErrUnverified
+						case models.ScanPartial:
+							return ErrUnverified
+						case models.ScanSkipped:
+							if !svc.AllowUnscanned {
+								return ErrUnverified
+							}
+						case models.ScanClean:
+							if previousStatus == models.ScanSkipped || previousStatus == models.ScanSegmented {
+								transfer.ScanStatus, transfer.ScanSummary = previousStatus, previousSummary
+							}
+						}
+						return nil
+					})
+					if transfer.ScanStatus == models.ScanInfected {
+						if !errors.Is(extractErr, ErrUnverified) {
+							return extractErr
+						}
+						DispatchTransferWebhook(ctx, &transfer)
+						return nil
+					}
+					if errors.Is(extractErr, ErrUnverified) && (transfer.ScanStatus == models.ScanPartial || transfer.ScanStatus == models.ScanSegmented || transfer.ScanStatus == models.ScanSkipped) {
+						msg := "Archive retained. Extracted files could not be fully verified. Review them before manual extraction."
 						transfer.ErrorMessage = &msg
-						continue
+						break
+					}
+					if errors.Is(extractErr, ErrUnverified) {
+						return fail(extractErr)
+					}
+					if work.Err() != nil {
+						return fail(work.Err())
+					}
+					if extractErr != nil {
+						return markFailed(ctx, &transfer, fmt.Errorf("downloaded, but extraction of %s failed: %w", path.Base(archiveRel), extractErr))
 					}
 					extracted = append(extracted, extractedPair{archiveRel: archiveRel, extractedRel: extractedRel})
 				}
@@ -218,25 +329,6 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 				if len(extracted) > 0 {
 					firstExtracted := extracted[0].extractedRel
 					transfer.ExtractedPath = &firstExtracted
-
-					// Re-scan extracted files when a real scanner is active so nested/RAR/7z payloads are inspected...
-					for _, pair := range extracted {
-						if err := scanPath(ctx, &transfer, pair.extractedRel); err != nil {
-							return markFailed(ctx, &transfer, err)
-						}
-						if transfer.ScanStatus == models.ScanFailed {
-							return markFailed(ctx, &transfer, fmt.Errorf("threat scan failed: %s", *transfer.ScanSummary))
-						}
-						if transfer.ScanStatus == models.ScanInfected {
-							infectedPath := pair.extractedRel
-							transfer.ExtractedPath = &infectedPath
-							if err := QuarantineTransfer(ctx, &transfer); err != nil {
-								return err
-							}
-							DispatchTransferWebhook(ctx, &transfer)
-							return nil
-						}
-					}
 
 					if transfer.DeleteArchiveAfterExtract {
 						for _, pair := range extracted {
@@ -256,13 +348,16 @@ func ProcessTransfer(ctx context.Context, transferID int64) error {
 		}
 	}
 
+	if err := rememberFeedFile(ctx, &transfer, feedVersion); err != nil {
+		return markFailed(ctx, &transfer, err)
+	}
 	now := date.Now(ctx)
 	transfer.Status = models.TransferCompleted
 	transfer.Progress = 100
 	transfer.DownloadSpeed = 0
 	transfer.CompletedAt = &now
 
-	if err := model.Save(ctx, &transfer); err != nil {
+	if err := saveStage(ctx, &transfer); err != nil || transfer.Status == models.TransferCancelled {
 		return err
 	}
 	DispatchTransferWebhook(ctx, &transfer)
@@ -283,8 +378,20 @@ func ScanTransfer(ctx context.Context, transfer *models.Transfer) error {
 	if err := scanPath(ctx, transfer, *transfer.ExtractedPath); err != nil {
 		return err
 	}
-	if firstStatus == models.ScanSkipped && transfer.ScanStatus == models.ScanClean {
-		transfer.ScanStatus, transfer.ScanSummary = firstStatus, firstSummary
+	// A successful scan of the extracted files cannot erase a gap in the archive scan.
+	switch transfer.ScanStatus {
+	case models.ScanClean:
+		if firstStatus != models.ScanClean {
+			transfer.ScanStatus, transfer.ScanSummary = firstStatus, firstSummary
+		}
+	case models.ScanSegmented:
+		if firstStatus == models.ScanPartial || firstStatus == models.ScanSkipped {
+			transfer.ScanStatus, transfer.ScanSummary = models.ScanPartial, firstSummary
+		}
+	case models.ScanSkipped:
+		if firstStatus == models.ScanSegmented || firstStatus == models.ScanPartial {
+			transfer.ScanStatus = models.ScanPartial
+		}
 	}
 
 	return nil
@@ -329,6 +436,10 @@ func scanAbsolute(ctx context.Context, transfer *models.Transfer, absPath string
 			joined := strings.Join(result.Threats, ", ")
 			transfer.ScanSummary = &joined
 		}
+	case scanner.StatusSegmented:
+		transfer.ScanStatus = models.ScanSegmented
+	case scanner.StatusPartial:
+		transfer.ScanStatus = models.ScanPartial
 	case scanner.StatusSkipped:
 		transfer.ScanStatus = models.ScanSkipped
 	default:
@@ -393,6 +504,9 @@ func markFailed(ctx context.Context, transfer *models.Transfer, err error) error
 	defer cancel()
 
 	msg := err.Error()
+	if transfer.ScanStatus == models.ScanScanning {
+		transfer.ScanStatus = models.ScanFailed
+	}
 	transfer.Status = models.TransferFailed
 	transfer.DownloadSpeed = 0
 	transfer.Peers = 0
@@ -409,6 +523,9 @@ func markCancelled(ctx context.Context, transfer *models.Transfer) error {
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 
+	if transfer.ScanStatus == models.ScanScanning {
+		transfer.ScanStatus = models.ScanPending
+	}
 	transfer.Status = models.TransferCancelled
 	transfer.DownloadSpeed = 0
 	transfer.Peers = 0
@@ -421,9 +538,11 @@ func ensureSpaceForTransfer(ctx context.Context, svc *services.Services, transfe
 		return err
 	}
 	if transfer.RSSFeedID != nil {
-		feeds, err := model.Query[models.RSSFeed]().WhereEq("id", *transfer.RSSFeedID).Get(ctx)
-		if err == nil && len(feeds) > 0 && feeds[0].PruneOldestOnLowSpace {
-			_, _ = svc.Vault.PruneOldestUntilFree(transfer.TargetDir, svc.MinFreeBytes)
+		feed, err := model.Find[models.RSSFeed](ctx, *transfer.RSSFeedID)
+		if err == nil && feed.UserID == transfer.UserID && feed.PruneOldestOnLowSpace && feed.TargetDir == transfer.TargetDir {
+			if err := pruneFeed(ctx, &feed); err != nil {
+				return err
+			}
 		}
 	}
 	return svc.Vault.CheckFreeSpace(svc.MinFreeBytes)

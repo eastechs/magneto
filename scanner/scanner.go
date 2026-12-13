@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 )
 
 type Status string
 
 const (
-	StatusClean    Status = "clean"
-	StatusInfected Status = "infected"
-	StatusSkipped  Status = "skipped"
-	StatusFailed   Status = "failed"
+	StatusClean     Status = "clean"
+	StatusInfected  Status = "infected"
+	StatusPartial   Status = "partial"
+	StatusSegmented Status = "segmented"
+	StatusSkipped   Status = "skipped"
+	StatusFailed    Status = "failed"
 )
 
 type Result struct {
@@ -28,9 +31,11 @@ type Scanner interface {
 }
 
 type Config struct {
-	Driver           string
-	ClamAVAddress    string
-	VirusTotalAPIKey string
+	Driver            string
+	ClamAVAddress     string
+	ClamAVTimeout     time.Duration
+	ClamAVMaxStreamMB int
+	VirusTotalAPIKey  string
 }
 
 func New(cfg Config) Scanner {
@@ -38,13 +43,13 @@ func New(cfg Config) Scanner {
 	case "", "noop", "disabled", "none":
 		return Noop{}
 	case "clamav", "clamd":
-		return NewClamAV(cfg.ClamAVAddress)
+		return cfg.clamAV()
 	case "virustotal", "vt":
 		return NewVirusTotal(cfg.VirusTotalAPIKey)
 	case "hybrid":
 		return Multi{scanners: []Scanner{
 			NewVirusTotal(cfg.VirusTotalAPIKey),
-			NewClamAV(cfg.ClamAVAddress),
+			cfg.clamAV(),
 		}}
 	default:
 		return Noop{configuredDriver: cfg.Driver}
@@ -66,7 +71,7 @@ func (m Multi) Name() string {
 func (m Multi) Scan(ctx context.Context, absPath string) (Result, error) {
 	var summaries []string
 	var failures []error
-	anyClean := false
+	var partial, segmented, skipped bool
 
 	for _, s := range m.scanners {
 		res, err := s.Scan(ctx, absPath)
@@ -83,8 +88,13 @@ func (m Multi) Scan(ctx context.Context, absPath string) (Result, error) {
 		}
 		switch res.Status {
 		case StatusClean:
-			anyClean = true
+			continue
+		case StatusPartial:
+			partial = true
+		case StatusSegmented:
+			segmented = true
 		case StatusSkipped:
+			skipped = true
 		default:
 			failures = append(failures, errors.New(s.Name()+" failed: "+res.Summary))
 		}
@@ -94,9 +104,14 @@ func (m Multi) Scan(ctx context.Context, absPath string) (Result, error) {
 		return Result{Status: StatusFailed, Engine: m.Name(), Summary: err.Error()}, err
 	}
 
-	status := StatusSkipped
-	if anyClean {
-		status = StatusClean
+	status := StatusClean
+	switch {
+	case partial || (segmented && skipped):
+		status = StatusPartial
+	case skipped || len(m.scanners) == 0:
+		status = StatusSkipped
+	case segmented:
+		status = StatusSegmented
 	}
 
 	return Result{

@@ -31,13 +31,13 @@ func (*PollRSS) Run(ctx context.Context, c *console.Console) error {
 		feed := &feeds[i]
 		created, err := actions.PollRSSFeed(ctx, feed)
 		for _, tr := range created {
-			if _, err := queue.Dispatch(ctx, jobs.ProcessTransfer{TransferID: tr.ID}); err != nil {
+			if _, err := queue.Dispatch(ctx, jobs.NewProcessTransfer(ctx, tr.ID)); err != nil {
 				return err
 			}
 		}
 		totalQueued += len(created)
 		if err != nil {
-			c.Line(fmt.Sprintf("Feed %q failed: %v", feed.Name, err))
+			c.Line(fmt.Sprintf("Feed %d failed", feed.ID))
 		}
 	}
 

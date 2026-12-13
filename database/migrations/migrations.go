@@ -14,4 +14,5 @@ var All = []db.Migration{
 	{Name: "2026_12_10_000001_add_registration_owner_to_users", Run: addRegistrationOwnerToUsers},
 	{Name: "2026_12_10_000002_create_quarantine_entries", Run: createQuarantineEntries},
 	{Name: "2026_12_10_000003_isolate_quarantined_transfers", NoTransaction: true, Run: isolateQuarantinedTransfers},
+	{Name: "2026_12_12_000001_file_versions", Run: fileVersions},
 }

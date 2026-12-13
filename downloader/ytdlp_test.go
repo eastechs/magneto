@@ -101,13 +101,13 @@ echo "MAGNETO_FILE|$outfile"
 	engine := New(Config{
 		Vault:             v,
 		YtdlpBin:          fakeBin,
-		DownloadLimitKBps: 500,
+		DownloadLimitKBps: 500, Concurrency: 2,
 	})
 
 	var sawProgress bool
 	res, err := engine.Download(context.Background(), Request{
 		SourceType:  SourceMedia,
-		Source:      "https://www.youtube.com/watch?v=abc123",
+		Source:      "https://1.1.1.1/watch?v=abc123",
 		TargetDir:   "YouTube",
 		MediaFormat: "audio",
 	}, func(p Progress) {
@@ -137,7 +137,7 @@ echo "MAGNETO_FILE|$outfile"
 		t.Fatalf("read args log: %v", err)
 	}
 	argStr := string(rawArgs)
-	for _, want := range []string{"--paths\ntemp:", "--paths\nhome:", "--audio-format\nmp3", "--limit-rate\n500K", "https://www.youtube.com/watch?v=abc123"} {
+	for _, want := range []string{"--paths\ntemp:", "--paths\nhome:", "--audio-format\nmp3", "--continue", "--limit-rate\n256000", "https://1.1.1.1/watch?v=abc123"} {
 		if !strings.Contains(argStr, want) {
 			t.Fatalf("expected fake yt-dlp args to contain %q, got:\n%s", want, argStr)
 		}

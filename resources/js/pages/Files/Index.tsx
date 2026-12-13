@@ -48,6 +48,24 @@ type Props = {
     dir: 'asc' | 'desc';
 };
 
+async function fileOperation(url: string, body: Record<string, unknown>, operation = '') {
+    for (;;) {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-XSRF-TOKEN': getXsrfToken(),
+                Accept: 'application/json',
+            },
+            body: JSON.stringify({ ...body, review: true, background: true, operation }),
+        });
+        if (res.status !== 202) return res;
+        operation = (await res.json()).operation;
+        if (!operation) throw new Error('Missing file operation ID.');
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+    }
+}
+
 export default function Index({ currentPath, breadcrumbs, entries, search, sort, dir }: Props) {
     const page = usePage<SharedProps>();
     const pageErrors = page.props.errors;
@@ -62,6 +80,13 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
     const [selected, setSelected] = useState<string[]>([]);
     const [showNewFolder, setShowNewFolder] = useState(false);
     const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+    const [extractReview, setExtractReview] = useState<{
+        entry: VaultEntry;
+        version: string;
+        operation: string;
+    } | null>(null);
+    const [shareOperation, setShareOperation] = useState('');
+    const [shareVersion, setShareVersion] = useState('');
     const [extractingPath, setExtractingPath] = useState<string | null>(null);
     const [newTransferOpen, setNewTransferOpen] = useState(false);
     const actionsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -72,7 +97,10 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
 
     // Move modal state
     const [movePaths, setMovePaths] = useState<string[] | null>(null);
-    const moveForm = useForm<{ paths: string[]; destination: string }>({ paths: [], destination: '' });
+    const moveForm = useForm<{ paths: string[]; destination: string }>({
+        paths: [],
+        destination: '',
+    });
 
     // Preview modal state
     const [previewEntry, setPreviewEntry] = useState<{ entry: VaultEntry; kind: PreviewKind } | null>(null);
@@ -189,19 +217,31 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
         });
     }
 
-    function handleExtract(entry: VaultEntry) {
-        if (extractingPath) {
-            return;
-        }
+    async function handleExtract(entry: VaultEntry, version = '', operation = '') {
+        if (extractingPath) return;
         setExtractingPath(entry.path);
-        router.post(
-            '/files/extract',
-            { path: entry.path },
-            {
-                preserveScroll: true,
-                onFinish: () => setExtractingPath(null),
-            },
-        );
+        try {
+            const res = await fileOperation(
+                '/files/extract',
+                { path: entry.path, approve_version: version },
+                operation,
+            );
+            const data = await res.json().catch(() => null);
+            if (res.status === 409 && data?.review_version) {
+                setExtractReview({ entry, version: data.review_version, operation: data.operation });
+                return;
+            }
+            if (!res.ok || !data?.extracted_path) {
+                throw new Error(data?.errors?.path?.[0] ?? 'Could not extract this archive.');
+            }
+            setExtractReview(null);
+            router.visit('/files?path=' + encodeURIComponent(data.extracted_path));
+        } catch (error) {
+            setExtractReview(null);
+            pushToastOnce(entry, error instanceof Error ? error.message : 'Extraction failed.', 'error');
+        } finally {
+            setExtractingPath(null);
+        }
     }
 
     function handleDeleteSingle(entry: VaultEntry) {
@@ -257,25 +297,33 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
 
     async function generateShareLink(entry: VaultEntry, hours: number) {
         setShareLoading(true);
+        setShareUrl(null);
+        setShareExpires(null);
         setShareError(null);
         setCopiedShare(false);
         try {
-            const res = await fetch('/files/share', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-XSRF-TOKEN': getXsrfToken(),
-                    Accept: 'application/json',
-                },
-                body: JSON.stringify({ path: entry.path, hours }),
-            });
+            const res = await fileOperation(
+                '/files/share',
+                { path: entry.path, hours, approve_version: shareVersion },
+                shareOperation,
+            );
             if (!res.ok) {
-                throw new Error(`Could not create share link (HTTP ${res.status})`);
+                const problem = await res.json().catch(() => null);
+                if (res.status === 409 && problem?.review_version) {
+                    setShareOperation(problem.operation);
+                    setShareVersion(problem.review_version);
+                    return;
+                }
+                throw new Error(problem?.errors?.path?.[0] ?? `Could not create share link (HTTP ${res.status})`);
             }
             const data = (await res.json()) as { url: string; expires_at: string };
+            setShareOperation('');
+            setShareVersion('');
             setShareUrl(data.url);
             setShareExpires(data.expires_at);
         } catch (err) {
+            setShareOperation('');
+            setShareVersion('');
             setShareError(err instanceof Error ? err.message : 'Failed to create share link.');
         } finally {
             setShareLoading(false);
@@ -283,12 +331,34 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
     }
 
     function openShare(entry: VaultEntry) {
+        setShareOperation('');
+        setShareVersion('');
         setShareEntry(entry);
         setShareHours(24);
         setShareUrl(null);
         setShareExpires(null);
         setShareError(null);
-        void generateShareLink(entry, 24);
+        setCopiedShare(false);
+    }
+
+    async function revokeLinks(entry: VaultEntry) {
+        setShareLoading(true);
+        setShareError(null);
+        try {
+            const res = await fetch(`/files/share?path=${encodeURIComponent(entry.path)}`, {
+                method: 'DELETE',
+                headers: { 'X-XSRF-TOKEN': getXsrfToken(), Accept: 'application/json' },
+            });
+            if (!res.ok) throw new Error('Could not revoke links.');
+            setShareUrl(null);
+            setShareExpires(null);
+            setShareEntry(null);
+            pushToastOnce(res, 'Revoked all links for this file.');
+        } catch (error) {
+            setShareError(error instanceof Error ? error.message : 'Could not revoke links.');
+        } finally {
+            setShareLoading(false);
+        }
     }
 
     async function copyShareLink() {
@@ -554,9 +624,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                                 </button>
                                                             ) : (
                                                                 <a
-                                                                    href={`/files/download?path=${encodeURIComponent(
-                                                                        entry.path,
-                                                                    )}`}
+                                                                    href={`/files/download?path=${encodeURIComponent(entry.path)}`}
                                                                     className="block truncate font-medium text-zinc-200 hover:text-accent-300 transition"
                                                                 >
                                                                     {entry.name}
@@ -616,9 +684,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
 
                                                         {entry.is_dir ? (
                                                             <a
-                                                                href={`/files/zip?path=${encodeURIComponent(
-                                                                    entry.path,
-                                                                )}`}
+                                                                href={`/files/zip?path=${encodeURIComponent(entry.path)}`}
                                                                 className="inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition"
                                                             >
                                                                 <Archive className="h-3.5 w-3.5 text-accent-400" />
@@ -641,9 +707,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                                                     </Button>
                                                                 )}
                                                                 <a
-                                                                    href={`/files/download?path=${encodeURIComponent(
-                                                                        entry.path,
-                                                                    )}`}
+                                                                    href={`/files/download?path=${encodeURIComponent(entry.path)}`}
                                                                     className="inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition"
                                                                 >
                                                                     <Download className="h-3.5 w-3.5 text-accent-400" />
@@ -709,6 +773,7 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                         <span className="hidden h-4 w-px bg-zinc-800 sm:block" aria-hidden="true" />
                         <div className="flex flex-wrap items-center gap-1.5">
                             <form method="POST" action="/files/zip" className="inline-flex">
+                                <input type="hidden" name="resumable" value="1" />
                                 <input type="hidden" name="_token" value={page.props.csrfToken ?? getXsrfToken()} />
                                 {selected.map((p) => (
                                     <input key={p} type="hidden" name="paths[]" value={p} />
@@ -899,10 +964,49 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                 )}
             </Modal>
 
+            <Modal
+                open={extractReview !== null}
+                title="Extract after a segmented scan?"
+                onClose={() => {
+                    if (!extractingPath) setExtractReview(null);
+                }}
+                maxWidth="max-w-lg"
+            >
+                {extractReview && (
+                    <div className="space-y-4">
+                        <p className="break-words text-sm leading-6 text-zinc-300">
+                            ClamAV checked <strong>{extractReview.entry.name}</strong> or its contents in sections. It
+                            may miss threats that require a whole file. Continue only if you trust the archive and its
+                            contents.
+                        </p>
+                        <div className="flex justify-end gap-2">
+                            <Button
+                                variant="secondary"
+                                disabled={!!extractingPath}
+                                onClick={() => setExtractReview(null)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                variant="primary"
+                                disabled={!!extractingPath}
+                                onClick={() =>
+                                    handleExtract(extractReview.entry, extractReview.version, extractReview.operation)
+                                }
+                            >
+                                {extractingPath ? 'Checking…' : 'Extract anyway'}
+                            </Button>
+                        </div>
+                    </div>
+                )}
+            </Modal>
+
             {/* Signed Expiring Share Link Modal */}
             <Modal
                 open={shareEntry !== null}
-                onClose={() => setShareEntry(null)}
+                onClose={() => {
+                    if (!shareLoading) setShareEntry(null);
+                }}
                 title="Temporary signed download link"
                 maxWidth="max-w-lg"
             >
@@ -928,8 +1032,11 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                                     variant={shareHours === opt.hours ? 'primary' : 'secondary'}
                                     disabled={shareLoading}
                                     onClick={() => {
+                                        setShareOperation('');
+                                        setShareVersion('');
                                         setShareHours(opt.hours);
-                                        void generateShareLink(shareEntry, opt.hours);
+                                        setShareUrl(null);
+                                        setShareExpires(null);
                                     }}
                                 >
                                     {opt.label}
@@ -937,13 +1044,49 @@ export default function Index({ currentPath, breadcrumbs, entries, search, sort,
                             ))}
                         </div>
 
+                        {shareVersion && (
+                            <p
+                                role="alert"
+                                className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-5 text-amber-200"
+                            >
+                                ClamAV checked every section separately. It may miss threats that require the whole
+                                file. Only share this file if you trust its source.
+                            </p>
+                        )}
                         {shareError && <FieldError message={shareError} />}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={shareLoading}
+                                onClick={() => revokeLinks(shareEntry)}
+                            >
+                                Revoke all links
+                            </Button>
+                            {!shareUrl && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={shareLoading}
+                                    onClick={() => generateShareLink(shareEntry, shareHours)}
+                                >
+                                    {shareLoading
+                                        ? 'Working…'
+                                        : shareVersion
+                                          ? 'Share after segmented scan'
+                                          : 'Create link'}
+                                </Button>
+                            )}
+                        </div>
 
                         {shareUrl && (
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
-                                    <input
+                                    <TextInput
                                         type="text"
+                                        aria-label="Download link"
                                         readOnly
                                         value={shareUrl}
                                         onFocus={(e) => e.currentTarget.select()}

@@ -168,8 +168,8 @@ func TestFileRenameMovePreviewAndSignedShare(t *testing.T) {
 		t.Fatalf("unexpected shared download body: %q", dl.Body)
 	}
 
-	// Tampered path must fail signature check...
-	tampered := strings.Replace(parsed.RequestURI(), "renamed.txt", "other.txt", 1)
+	// Tampered grant must fail signature check...
+	tampered := strings.Replace(parsed.RequestURI(), "grant=", "grant=0", 1)
 	client.Get(tampered).AssertForbidden()
 	_ = guestClient
 }

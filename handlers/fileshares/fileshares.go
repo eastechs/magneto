@@ -1,27 +1,37 @@
 package fileshares
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/urls"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
+	"golang.org/x/sys/unix"
 
 	"app/actions"
+	"app/handlers/vaultaccess"
 	"app/services"
+	"app/vault"
 )
 
 type CreateShare struct {
-	Path  string `json:"path"`
-	Hours int    `json:"hours"`
+	Operation      string `json:"operation"`
+	Background     bool   `json:"background"`
+	Review         bool   `json:"review"`
+	ApproveVersion string `json:"approve_version"`
+	Path           string `json:"path"`
+	Hours          int    `json:"hours"`
 }
 
 func (f *CreateShare) Rules() validation.Rules {
@@ -32,8 +42,13 @@ func (f *CreateShare) Rules() validation.Rules {
 }
 
 type SharedQuery struct {
-	Generation int64  `json:"generation"`
-	Path       string `json:"path"`
+	Grant string `json:"grant"`
+}
+type grant struct {
+	Path       string
+	Version    string
+	Generation int64
+	ExpiresAt  int64
 }
 
 func Store(r *web.Request) *web.Response {
@@ -78,49 +93,111 @@ func Store(r *web.Request) *web.Response {
 	if !allowed {
 		return web.Abort(http.StatusNotFound)
 	}
-	lifetime := time.Duration(form.Hours) * time.Hour
-	signed, err := urls.TemporarySignedURL(r, "/shared/download", lifetime, url.Values{"path": {norm}, "generation": {strconv.FormatInt(generation, 10)}})
+	version, err := vault.FileVersion(absPath)
 	if err != nil {
 		return web.Fail(err)
 	}
+	review := form.Review && r.URL.Path == "/files/share"
+	approved := review && form.ApproveVersion == version
+	if review && form.ApproveVersion != "" && !approved {
+		return web.Invalid("path", "File changed. Review it again.")
+	}
+	if form.Background || form.Operation != "" || info.Size() > services.From(r).ScanWindowBytes {
+		if resp := vaultaccess.Operation(r, norm, version, form.Operation, false, review, approved); resp != nil {
+			return resp
+		}
+	} else if err := actions.CheckContent(r, absPath, approved); err != nil {
+		if review && errors.Is(err, actions.ErrSegmented) {
+			return web.JSON(map[string]string{"review_version": version}).WithStatus(http.StatusConflict).WithHeader("Cache-Control", "no-store")
+		}
+		return web.Invalid("path", err.Error())
+	}
 
-	return web.JSON(map[string]any{
-		"url":        signed,
-		"expires_at": date.Now(r).Add(lifetime).Format(time.RFC3339),
-	})
+	if current, err := vault.FileVersion(absPath); err != nil || current != version {
+		return web.Invalid("path", "File changed during scanning. Try again.")
+	}
+	lifetime := time.Duration(form.Hours) * time.Hour
+	now := date.Now(r)
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return web.Fail(err)
+	}
+	id := hex.EncodeToString(nonce[:])
+	signed, err := urls.TemporarySignedURL(r, "/shared/download", lifetime, url.Values{"grant": {id}})
+	if err != nil {
+		return web.Fail(err)
+	}
+	if _, err := db.Table("file_shares").WhereLt("expires_at", now.Unix()).Delete(r); err != nil {
+		return web.Fail(err)
+	}
+	err = db.Table("file_shares").Insert(r, db.Values{"grant_id": id, "path": norm, "path_key": vault.SharePathKey(norm), "version": version, "generation": generation, "expires_at": now.Add(lifetime).Unix()})
+	if err != nil {
+		return web.Fail(err)
+	}
+	return web.JSON(map[string]any{"url": signed, "expires_at": now.Add(lifetime).Format(time.RFC3339)}).WithHeader("Cache-Control", "no-store")
 }
 
 func Show(r *web.Request) *web.Response {
-	var query SharedQuery
-	if err := r.QueryInto(&query); err != nil {
-		return web.Abort(http.StatusBadRequest)
+	var q SharedQuery
+	if err := r.QueryInto(&q); err != nil || len(q.Grant) != 32 {
+		return web.Abort(http.StatusNotFound)
 	}
-	if query.Path == "" {
-		return web.Abort(http.StatusBadRequest)
-	}
-
-	absPath, norm, err := services.From(r).Vault.Resolve(query.Path)
-	if err != nil || norm == "" {
-		return web.Abort(http.StatusBadRequest)
-	}
-
-	info, err := os.Lstat(absPath)
+	rows, err := db.Table("file_shares").Select("path", "version", "generation", "expires_at").WhereEq("grant_id", q.Grant).Get[grant](db.Writer(r))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return web.Abort(http.StatusNotFound)
-		}
 		return web.Fail(err)
 	}
-	if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return web.Abort(http.StatusBadRequest)
+	if len(rows) == 0 || rows[0].ExpiresAt <= date.Now(r).Unix() {
+		return web.Abort(http.StatusNotFound)
 	}
-
+	g := rows[0]
+	abs, norm, err := services.From(r).Vault.Resolve(g.Path)
+	if err != nil || norm == "" {
+		return web.Abort(http.StatusNotFound)
+	}
 	generation, allowed, err := actions.ShareGeneration(r, norm)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if !allowed || generation != query.Generation {
+	if !allowed || g.Generation != generation {
 		return web.Abort(http.StatusNotFound)
 	}
-	return web.Download(absPath, filepath.Base(absPath)).WithHeader("Cache-Control", "private, no-store")
+	file, err := os.OpenFile(abs, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+	version, err := vault.Version(file)
+	if err != nil || version != g.Version {
+		file.Close()
+		return web.Abort(http.StatusNotFound)
+	}
+	return web.WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		defer file.Close()
+		name := filepath.Base(abs)
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("ETag", `"`+version+`"`)
+		http.ServeContent(w, req, name, time.Time{}, file)
+	}))(r).WithHeader("Cache-Control", "private, no-store").WithHeader("Referrer-Policy", "no-referrer")
+}
+
+func Destroy(r *web.Request) *web.Response {
+	var q struct {
+		Path string `json:"path"`
+	}
+	if err := r.QueryInto(&q); err != nil {
+		return web.Fail(err)
+	}
+	v := services.From(r).Vault
+	abs, norm, err := v.Resolve(q.Path)
+	if err != nil || norm == "" {
+		return web.Abort(http.StatusBadRequest)
+	}
+	canonical, err := v.Relative(abs)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if _, err := db.Table("file_shares").WhereEq("path_key", vault.SharePathKey(canonical)).Delete(r); err != nil {
+		return web.Fail(err)
+	}
+	return web.NoContent()
 }

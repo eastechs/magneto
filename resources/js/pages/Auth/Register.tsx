@@ -21,13 +21,31 @@ export default function Register() {
                         <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-200">
                             <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400 mt-0.5" />
                             <span>
-                                Single-user mode: registration locks automatically once your owner account is created.
+                                Run <code>owner:code</code> with the Magneto CLI on your server. Registration closes
+                                when you create the owner account.
                             </span>
                         </div>
 
                         <Form action="/register" method="post" className="space-y-4">
                             {({ errors, processing }) => (
                                 <>
+                                    <div>
+                                        <label
+                                            htmlFor="setup_code"
+                                            className="block text-xs font-medium text-zinc-300 mb-1.5"
+                                        >
+                                            Server setup code
+                                        </label>
+                                        <TextInput
+                                            id="setup_code"
+                                            name="setup_code"
+                                            type="password"
+                                            autoComplete="one-time-code"
+                                            autoFocus
+                                            required
+                                        />
+                                        <FieldError message={errors.setup_code} />
+                                    </div>
                                     <div>
                                         <label
                                             htmlFor="name"
@@ -40,7 +58,6 @@ export default function Register() {
                                             type="text"
                                             name="name"
                                             autoComplete="name"
-                                            autoFocus
                                             required
                                             placeholder="Dave"
                                         />

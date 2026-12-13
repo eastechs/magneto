@@ -85,3 +85,38 @@ func TestHybridKeepsDetectionsAndReportsUnavailableEngines(t *testing.T) {
 		t.Fatalf("lost failure: %+v, %v", got, err)
 	}
 }
+
+func TestPartialHybridCoverageRemainsSkipped(t *testing.T) {
+	s := Multi{scanners: []Scanner{fixedScanner{result: Result{Status: StatusClean}}, Noop{}}}
+	if result, err := s.Scan(t.Context(), "unused"); err != nil || result.Status != StatusSkipped {
+		t.Fatalf("partial coverage: %+v %v", result, err)
+	}
+}
+
+func TestVirusTotalIncompleteResultsCannotPass(t *testing.T) {
+	vt := NewVirusTotal("fixture")
+	vt.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})
+	if _, _, known, err := vt.lookupHash(t.Context(), "fixture"); err == nil || known {
+		t.Fatal("empty response treated as known clean file")
+	}
+}
+
+func TestHybridSegmentedVerdictRequiresCompleteCoverage(t *testing.T) {
+	for _, tc := range []struct{ other, want Status }{
+		{StatusClean, StatusSegmented},
+		{StatusSkipped, StatusPartial},
+		{StatusPartial, StatusPartial},
+		{StatusInfected, StatusInfected},
+	} {
+		segmented := fixedScanner{result: Result{Status: StatusSegmented}}
+		other := fixedScanner{result: Result{Status: tc.other}}
+		for _, engines := range [][]Scanner{{segmented, other}, {other, segmented}} {
+			got, err := (Multi{scanners: engines}).Scan(t.Context(), "fixture")
+			if err != nil || got.Status != tc.want {
+				t.Fatalf("segmented + %s: got %+v, %v", tc.other, got, err)
+			}
+		}
+	}
+}

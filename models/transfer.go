@@ -25,12 +25,14 @@ const (
 	TransferCancelled        = "cancelled"
 	TransferQuarantined      = "quarantined"
 
-	ScanPending  = "pending"
-	ScanScanning = "scanning"
-	ScanClean    = "clean"
-	ScanInfected = "infected"
-	ScanSkipped  = "skipped"
-	ScanFailed   = "failed"
+	ScanPending   = "pending"
+	ScanScanning  = "scanning"
+	ScanClean     = "clean"
+	ScanInfected  = "infected"
+	ScanPartial   = "partial"
+	ScanSegmented = "segmented"
+	ScanSkipped   = "skipped"
+	ScanFailed    = "failed"
 )
 
 type Transfer struct {
@@ -66,7 +68,14 @@ type Transfer struct {
 	User *User `json:"user,omitzero" model:"belongs_to"`
 }
 
+func (t Transfer) IsRescanning() bool {
+	return (t.Status == TransferCompleted || t.Status == TransferQuarantined) && t.ScanStatus == ScanScanning
+}
+
 func (t Transfer) IsActive() bool {
+	if t.IsRescanning() {
+		return true
+	}
 	switch t.Status {
 	case TransferQueued, TransferFetchingMetadata, TransferDownloading, TransferScanning, TransferExtracting, TransferCancelling:
 		return true

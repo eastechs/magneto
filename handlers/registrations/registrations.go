@@ -2,7 +2,6 @@ package registrations
 
 import (
 	"go.laravel.com/auth"
-	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
@@ -11,13 +10,15 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
 )
 
 type SetupOwner struct {
-	Name     string `json:"name"`
-	Email    string `json:"email" transform:"lowercase"`
-	Password string `json:"password"`
+	SetupCode string `json:"setup_code"`
+	Name      string `json:"name"`
+	Email     string `json:"email" transform:"lowercase"`
+	Password  string `json:"password"`
 }
 
 func (f *SetupOwner) Rules() validation.Rules {
@@ -55,27 +56,12 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if !actions.ValidSetupCode(r, form.SetupCode) {
+		return web.Invalid("setup_code", "Invalid or expired setup code. Run owner:code on the server.")
+	}
 
-	hashed, err := hash.Make(r, form.Password)
+	user, err := actions.CreateOwner(r, form.Name, form.Email, form.Password)
 	if err != nil {
-		return web.Fail(err)
-	}
-
-	now := date.Now(r)
-	owner := true
-	user := models.User{
-		RegistrationOwner: &owner,
-		Name:              form.Name,
-		Email:             form.Email,
-		EmailVerifiedAt:   &now,
-		Password:          hashed,
-		Theme:             "orange",
-		TrashEnabled:      true,
-		DiskDisplayFormat: "simple",
-		DiskDisplayType:   "free",
-		NotifyOnComplete:  true,
-	}
-	if err := model.Create(r, &user); err != nil {
 		if db.IsUniqueViolation(err) {
 			return web.RedirectRoute("login")
 		}

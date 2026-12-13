@@ -53,6 +53,7 @@ export default function Index({ appUrl, hasWebhookSecret, server }: Props) {
     const [copiedToken, setCopiedToken] = useState(false);
     const [copiedCurl, setCopiedCurl] = useState(false);
     const [mcpConnected, setMcpConnected] = useState(false);
+    const [mcpError, setMcpError] = useState<string>();
     const [savingTheme, setSavingTheme] = useState<AccentTheme | null>(null);
     const [displayTypeOpen, setDisplayTypeOpen] = useState(false);
     const [webhookUrl, setWebhookUrl] = useState(user?.webhook_url ?? '');
@@ -144,9 +145,14 @@ export default function Index({ appUrl, hasWebhookSecret, server }: Props) {
         if (!desktop?.setApiToken) {
             return;
         }
-        const res = await desktop.setApiToken(token);
-        if (res.ok) {
-            setMcpConnected(true);
+        setMcpError(undefined);
+        setMcpConnected(false);
+        try {
+            const res = await desktop.setApiToken(token);
+            if (res.ok) setMcpConnected(true);
+            else setMcpError(res.message ?? 'Could not save the token in Magneto Desktop.');
+        } catch {
+            setMcpError('Could not connect to Magneto Desktop.');
         }
     }
 
@@ -658,7 +664,7 @@ export default function Index({ appUrl, hasWebhookSecret, server }: Props) {
                                         {mcpConnected ? (
                                             <>
                                                 <Check className="h-3.5 w-3.5 text-emerald-400" />
-                                                MCP Enabled
+                                                Token saved
                                             </>
                                         ) : (
                                             'Use for Desktop MCP'
@@ -666,6 +672,7 @@ export default function Index({ appUrl, hasWebhookSecret, server }: Props) {
                                     </Button>
                                 )}
                             </div>
+                            <FieldError message={mcpError} />
                         </div>
                     ) : user?.api_token_prefix ? (
                         <p className="text-xs text-zinc-400">
