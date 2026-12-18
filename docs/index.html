@@ -643,7 +643,7 @@
                     >
                         <div class="flex items-center justify-between gap-3">
                             <h3 id="desktop-macos-title" class="text-sm font-semibold text-zinc-100">
-                                Build Magneto.app or .dmg on macOS
+                                Build Magneto.app or .dmg on macOS 13+
                             </h3>
                             <button
                                 type="button"
@@ -665,7 +665,7 @@
                             class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
                         ><code id="desktop-macos-code">git clone https://github.com/eastechs/magneto.git
 cd magneto
-npm --prefix desktop install
+npm --prefix desktop ci
 
 # Build Magneto.app (or use dist:mac for a .dmg)
 npm --prefix desktop run pack</code></pre>
@@ -708,7 +708,7 @@ npm --prefix desktop run pack</code></pre>
                             class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
                         ><code id="desktop-windows-code">git clone https://github.com/eastechs/magneto.git
 cd magneto
-npm --prefix desktop install
+npm --prefix desktop ci
 npm --prefix desktop run dist:win</code></pre>
                     </div>
 
@@ -746,7 +746,7 @@ npm --prefix desktop run dist:win</code></pre>
                             class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
                         ><code id="desktop-linux-code">git clone https://github.com/eastechs/magneto.git
 cd magneto
-npm --prefix desktop install
+npm --prefix desktop ci
 npm --prefix desktop run dist:linux</code></pre>
                     </div>
                 </div>
@@ -899,7 +899,7 @@ ARCH=arm64 ./deploy/deploy-vm.sh ubuntu@&lt;server-ip&gt;</code></pre>
                     >
                         <div class="flex items-center justify-between gap-3">
                             <h3 id="deploy-local-title" class="text-sm font-semibold text-zinc-100">
-                                Run from source (Go 1.27+ &amp; Node.js 22+)
+                                Run from source (Go 1.27.5+ &amp; Node.js 26 LTS)
                             </h3>
                             <button
                                 type="button"

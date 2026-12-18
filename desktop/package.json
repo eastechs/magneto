@@ -20,12 +20,31 @@
         "dist:all": "npm run build:icons && electron-builder -mwl"
     },
     "dependencies": {
-        "@modelcontextprotocol/sdk": "^1.12.1",
-        "zod": "^3.25.0"
+        "@modelcontextprotocol/sdk": "^1.32.3",
+        "zod": "^4.6.7"
     },
     "devDependencies": {
-        "electron": "^35.1.5",
-        "electron-builder": "^26.0.12"
+        "electron": "^45.8.2",
+        "electron-builder": "^26.18.0"
+    },
+    "overrides": {
+        "app-builder-lib": {
+            "@electron/asar": "4.3.4",
+            "@electron/universal": "3.0.6",
+            "@electron/get": "5.1.1",
+            "minimatch@10": "11.0.18",
+            "semver@7": "7.8.6",
+            "tar": "8.1.9"
+        },
+        "electron-builder-squirrel-windows": {
+            "electron-winstaller": {
+                ".": "5.4.4",
+                "@electron/asar": "4.3.4",
+                "temp": {
+                    "rimraf": "6.1.5"
+                }
+            }
+        }
     },
     "build": {
         "appId": "com.eastechs.magneto",

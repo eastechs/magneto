@@ -104,24 +104,32 @@ function createMagnetoMcpServer(deps) {
     };
 
     // --- Status ---
-    server.tool(
+    server.registerTool(
         'magneto_status',
-        'Get Magneto server health, vault disk usage/free space, ClamAV scanner engine, yt-dlp availability/version, active transfers count, and RSS feed count.',
-        {},
+        {
+            description:
+                'Get Magneto server health, vault disk usage/free space, ClamAV scanner engine, yt-dlp availability/version, active transfers count, and RSS feed count.',
+            inputSchema: {},
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        },
         wrap(() => api('GET', '/api/status')),
     );
 
     // --- Transfers ---
-    server.tool(
+    server.registerTool(
         'magneto_list_transfers',
-        'List Magneto downloads/transfers (newest first), optionally filtered by status (e.g. downloading, completed, failed, quarantined).',
         {
-            status: z
-                .string()
-                .optional()
-                .describe(
-                    'Optional status filter: queued, fetching_metadata, downloading, scanning, extracting, completed, failed, cancelled, quarantined',
-                ),
+            description:
+                'List Magneto downloads/transfers (newest first), optionally filtered by status (e.g. downloading, completed, failed, quarantined).',
+            inputSchema: {
+                status: z
+                    .string()
+                    .optional()
+                    .describe(
+                        'Optional status filter: queued, fetching_metadata, downloading, scanning, extracting, completed, failed, cancelled, quarantined',
+                    ),
+            },
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         },
         wrap(async ({ status }) => {
             const res = await api('GET', '/api/transfers');
@@ -134,47 +142,55 @@ function createMagnetoMcpServer(deps) {
         }),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_add_transfer',
-        'Queue one or more downloads in Magneto: magnet:? links, direct HTTP/HTTPS file URLs, or video/audio pages via yt-dlp (YouTube, Vimeo, Twitch, etc., auto-detected or forced with use_ytdlp).',
         {
-            source: z
-                .string()
-                .min(1)
-                .describe('Magnet link, direct URL, or video/audio URL (newline-separated for multiple).'),
-            target_dir: z
-                .string()
-                .optional()
-                .describe('Optional destination folder inside the Magneto vault (blank for root).'),
-            use_ytdlp: z
-                .boolean()
-                .optional()
-                .describe('Force yt-dlp media extraction for non-auto-detected video/audio sites.'),
-            media_format: z
-                .enum(['best', '1080p', '720p', 'audio'])
-                .optional()
-                .describe('Quality preset when downloading via yt-dlp: best (MP4), 1080p, 720p, or audio (MP3).'),
-            auto_extract: z
-                .boolean()
-                .optional()
-                .describe('Automatically extract archives (.zip, .tar.*, .rar, .7z) after clean threat scan.'),
-            delete_archive_after_extract: z
-                .boolean()
-                .optional()
-                .describe('Delete original archive file after successful extraction.'),
+            description:
+                'Queue one or more downloads in Magneto: magnet:? links, direct HTTP/HTTPS file URLs, or video/audio pages via yt-dlp (YouTube, Vimeo, Twitch, etc., auto-detected or forced with use_ytdlp).',
+            inputSchema: {
+                source: z
+                    .string()
+                    .min(1)
+                    .describe('Magnet link, direct URL, or video/audio URL (newline-separated for multiple).'),
+                target_dir: z
+                    .string()
+                    .optional()
+                    .describe('Optional destination folder inside the Magneto vault (blank for root).'),
+                use_ytdlp: z
+                    .boolean()
+                    .optional()
+                    .describe('Force yt-dlp media extraction for non-auto-detected video/audio sites.'),
+                media_format: z
+                    .enum(['best', '1080p', '720p', 'audio'])
+                    .optional()
+                    .describe('Quality preset when downloading via yt-dlp: best (MP4), 1080p, 720p, or audio (MP3).'),
+                auto_extract: z
+                    .boolean()
+                    .optional()
+                    .describe('Automatically extract archives (.zip, .tar.*, .rar, .7z) after clean threat scan.'),
+                delete_archive_after_extract: z
+                    .boolean()
+                    .optional()
+                    .describe('Delete original archive file after successful extraction.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         },
         wrap((args) => api('POST', '/api/transfers', args)),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_delete_transfer',
-        'Cancel an active transfer, or remove a finished/failed/quarantined transfer from history. Set delete_files=true to also delete downloaded/extracted files from the vault.',
         {
-            transfer_id: z.number().int().positive().describe('Numeric ID of the transfer.'),
-            delete_files: z
-                .boolean()
-                .optional()
-                .describe('Also permanently delete downloaded/extracted files on disk.'),
+            description:
+                'Cancel an active transfer, or remove a finished/failed/quarantined transfer from history. Set delete_files=true to permanently delete the files (required for quarantined transfers).',
+            inputSchema: {
+                transfer_id: z.number().int().positive().describe('Numeric ID of the transfer.'),
+                delete_files: z
+                    .boolean()
+                    .optional()
+                    .describe('Also permanently delete downloaded/extracted files on disk.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
         },
         wrap(({ transfer_id, delete_files }) => {
             const suffix = delete_files ? '?delete_files=1' : '';
@@ -182,39 +198,52 @@ function createMagnetoMcpServer(deps) {
         }),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_retry_transfer',
-        'Retry a failed, cancelled, or completed transfer.',
         {
-            transfer_id: z.number().int().positive().describe('Numeric ID of the transfer to retry.'),
+            description: 'Retry a failed, cancelled, or completed transfer.',
+            inputSchema: {
+                transfer_id: z.number().int().positive().describe('Numeric ID of the transfer to retry.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         },
         wrap(({ transfer_id }) => api('POST', `/api/transfers/${transfer_id}/retry`, {})),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_rescan_transfer',
-        'Re-run the configured malware/threat scanner (e.g. ClamAV) on a transfer’s downloaded files.',
         {
-            transfer_id: z.number().int().positive().describe('Numeric ID of the transfer to scan.'),
+            description: 'Re-run the configured malware/threat scanner (e.g. ClamAV) on a transfer’s downloaded files.',
+            inputSchema: {
+                transfer_id: z.number().int().positive().describe('Numeric ID of the transfer to scan.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         },
         wrap(({ transfer_id }) => api('POST', `/api/transfers/${transfer_id}/scan`, {})),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_clear_finished_transfers',
-        'Remove all completed, failed, and cancelled transfers from transfer history (keeps vault files and quarantined items).',
-        {},
+        {
+            description:
+                'Remove all completed, failed, and cancelled transfers from transfer history (keeps vault files and quarantined items).',
+            inputSchema: {},
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        },
         wrap(() => api('POST', '/api/transfers/clear-completed', {})),
     );
 
     // --- Files & Vault ---
-    server.tool(
+    server.registerTool(
         'magneto_list_files',
-        'List files and folders inside the Magneto vault at a relative path (empty string for root).',
         {
-            path: z.string().optional().describe('Relative folder path inside the vault (omit or "" for root).'),
-            sort: z.enum(['name', 'size', 'date']).optional().describe('Sort column.'),
-            dir: z.enum(['asc', 'desc']).optional().describe('Sort direction.'),
+            description: 'List files and folders inside the Magneto vault at a relative path (empty string for root).',
+            inputSchema: {
+                path: z.string().optional().describe('Relative folder path inside the vault (omit or "" for root).'),
+                sort: z.enum(['name', 'size', 'date']).optional().describe('Sort column.'),
+                dir: z.enum(['asc', 'desc']).optional().describe('Sort direction.'),
+            },
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         },
         wrap(({ path: relPath, sort, dir }) => {
             const params = new URLSearchParams();
@@ -226,172 +255,219 @@ function createMagnetoMcpServer(deps) {
         }),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_search_files',
-        'Recursively search for files and folders across the entire Magneto vault by name.',
         {
-            query: z.string().min(1).describe('Case-insensitive substring to search for.'),
+            description: 'Recursively search for files and folders across the entire Magneto vault by name.',
+            inputSchema: {
+                query: z.string().min(1).describe('Case-insensitive substring to search for.'),
+            },
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         },
         wrap(({ query }) => api('GET', `/api/files?q=${encodeURIComponent(query)}`)),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_create_folder',
-        'Create a new folder inside the Magneto vault.',
         {
-            name: z.string().min(1).describe('New folder name.'),
-            parent: z.string().optional().describe('Optional relative parent folder path (omit for root).'),
+            description: 'Create a new folder inside the Magneto vault.',
+            inputSchema: {
+                name: z.string().min(1).describe('New folder name.'),
+                parent: z.string().optional().describe('Optional relative parent folder path (omit for root).'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         },
         wrap(({ name, parent }) => api('POST', '/api/folders', { name, parent: parent || '' })),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_rename_file',
-        'Rename a file or folder inside the Magneto vault.',
         {
-            path: z.string().min(1).describe('Relative path of the existing file or folder.'),
-            name: z.string().min(1).describe('New basename (no path separators).'),
+            description: 'Rename a file or folder inside the Magneto vault.',
+            inputSchema: {
+                path: z.string().min(1).describe('Relative path of the existing file or folder.'),
+                name: z.string().min(1).describe('New basename (no path separators).'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         },
         wrap(({ path: relPath, name }) => api('POST', '/api/files/rename', { path: relPath, name })),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_move_files',
-        'Move one or more files/folders into another folder in the Magneto vault.',
         {
-            paths: z.array(z.string().min(1)).min(1).describe('Relative paths to move.'),
-            destination: z.string().describe('Destination folder path inside the vault ("" for root).'),
+            description: 'Move one or more files/folders into another folder in the Magneto vault.',
+            inputSchema: {
+                paths: z.array(z.string().min(1)).min(1).describe('Relative paths to move.'),
+                destination: z.string().describe('Destination folder path inside the vault ("" for root).'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         },
         wrap(({ paths, destination }) => api('POST', '/api/files/move', { paths, destination })),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_extract_archive',
-        'Extract an archive (.zip, .tar.*, .rar, .7z) inside the Magneto vault into a sibling folder.',
         {
-            path: z.string().min(1).describe('Relative path of the archive file in the vault.'),
-            operation: z
-                .string()
-                .regex(/^[0-9a-f]{32}$/)
-                .optional()
-                .describe('Pass the operation returned for a queued extraction to check its result.'),
+            description:
+                'Scan and extract an archive into a sibling folder in the vault. If VirusTotal is enabled, scans send file hashes to VirusTotal.',
+            inputSchema: {
+                path: z.string().min(1).describe('Relative path of the archive file in the vault.'),
+                operation: z
+                    .string()
+                    .regex(/^[0-9a-f]{32}$/)
+                    .optional()
+                    .describe('Pass the operation returned for a queued extraction to check its result.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
         },
         wrap(({ path: relPath, operation }) => api('POST', '/api/files/extract', { path: relPath, operation })),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_share_file',
-        'Generate a temporary signed expiring download URL for a single file in the Magneto vault.',
         {
-            path: z.string().min(1).describe('Relative path of the file in the vault.'),
-            operation: z
-                .string()
-                .regex(/^[0-9a-f]{32}$/)
-                .optional()
-                .describe('Pass the operation returned for a queued share to check its result.'),
-            hours: z.number().int().min(1).max(168).optional().describe('Expiration in hours (1-168, default 24).'),
+            description: 'Generate a temporary signed expiring download URL for a single file in the Magneto vault.',
+            inputSchema: {
+                path: z.string().min(1).describe('Relative path of the file in the vault.'),
+                operation: z
+                    .string()
+                    .regex(/^[0-9a-f]{32}$/)
+                    .optional()
+                    .describe('Pass the operation returned for a queued share to check its result.'),
+                hours: z.number().int().min(1).max(168).optional().describe('Expiration in hours (1-168, default 24).'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
         },
         wrap(({ path: relPath, hours, operation }) =>
             api('POST', '/api/files/share', { path: relPath, hours: hours || 24, operation }),
         ),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_delete_files',
-        'Permanently delete one or more files or folders from the Magneto vault.',
         {
-            paths: z.array(z.string().min(1)).min(1).describe('Relative paths to delete permanently.'),
+            description: 'Move files or folders to Trash when enabled, otherwise delete them permanently.',
+            inputSchema: {
+                paths: z.array(z.string().min(1)).min(1).describe('Relative paths to delete.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         },
         wrap(({ paths }) => api('DELETE', '/api/files', { paths })),
     );
 
     // --- RSS Automation ---
-    server.tool(
+    server.registerTool(
         'magneto_list_rss',
-        'List all configured RSS/Atom automation feeds.',
-        {},
+        {
+            description: 'List all configured RSS/Atom automation feeds.',
+            inputSchema: {},
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        },
         wrap(() => api('GET', '/api/rss')),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_add_rss',
-        'Add a new RSS/Atom automation feed (polled every 10 minutes automatically) with optional put.io-style keyword filters ("," = OR, "&" = AND).',
         {
-            name: z.string().min(1).describe('Display name for the feed.'),
-            url: z.string().url().describe('HTTP(S) URL of the RSS 2.0 or Atom feed.'),
-            target_dir: z.string().optional().describe('Destination folder inside the vault.'),
-            only_new: z
-                .boolean()
-                .optional()
-                .describe('If true, mark current feed items as seen and only transfer future items.'),
-            prune_oldest_on_low_space: z
-                .boolean()
-                .optional()
-                .describe('If true, permanently delete oldest files in target_dir when disk space is low.'),
-            include_keywords: z
-                .string()
-                .optional()
-                .describe('Case-insensitive include rule: "," for OR, "&" for AND (e.g. "720p&ubuntu,debian").'),
-            exclude_keywords: z
-                .string()
-                .optional()
-                .describe('Case-insensitive exclude rule: "," for OR, "&" for AND (e.g. "cam,sample").'),
-            auto_extract: z.boolean().optional().describe('Auto-extract downloaded archives (default true).'),
-            delete_archive_after_extract: z.boolean().optional(),
-            use_ytdlp: z.boolean().optional().describe('Force yt-dlp for items in this feed.'),
-            media_format: z.enum(['best', '1080p', '720p', 'audio']).optional(),
+            description:
+                'Add a new RSS/Atom automation feed (polled every 10 minutes automatically) with optional put.io-style keyword filters ("," = OR, "&" = AND).',
+            inputSchema: {
+                name: z.string().min(1).describe('Display name for the feed.'),
+                url: z.url().describe('HTTP(S) URL of the RSS 2.0 or Atom feed.'),
+                target_dir: z.string().optional().describe('Destination folder inside the vault.'),
+                only_new: z
+                    .boolean()
+                    .optional()
+                    .describe('If true, mark current feed items as seen and only transfer future items.'),
+                prune_oldest_on_low_space: z
+                    .boolean()
+                    .optional()
+                    .describe('If true, permanently delete oldest files in target_dir when disk space is low.'),
+                include_keywords: z
+                    .string()
+                    .optional()
+                    .describe('Case-insensitive include rule: "," for OR, "&" for AND (e.g. "720p&ubuntu,debian").'),
+                exclude_keywords: z
+                    .string()
+                    .optional()
+                    .describe('Case-insensitive exclude rule: "," for OR, "&" for AND (e.g. "cam,sample").'),
+                auto_extract: z.boolean().optional().describe('Auto-extract downloaded archives (default true).'),
+                delete_archive_after_extract: z.boolean().optional(),
+                use_ytdlp: z.boolean().optional().describe('Force yt-dlp for items in this feed.'),
+                media_format: z.enum(['best', '1080p', '720p', 'audio']).optional(),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         },
         wrap((args) => api('POST', '/api/rss', args)),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_check_rss',
-        'Immediately poll an RSS automation feed and queue any new matching items.',
         {
-            feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+            description: 'Immediately poll an RSS automation feed and queue any new matching items.',
+            inputSchema: {
+                feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         },
         wrap(({ feed_id }) => api('POST', `/api/rss/${feed_id}/check`, {})),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_toggle_rss',
-        'Pause or resume an RSS automation feed.',
         {
-            feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+            description: 'Pause or resume an RSS automation feed.',
+            inputSchema: {
+                feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         },
         wrap(({ feed_id }) => api('POST', `/api/rss/${feed_id}/toggle`, {})),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_delete_rss',
-        'Delete an RSS automation feed.',
         {
-            feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+            description: 'Delete an RSS automation feed.',
+            inputSchema: {
+                feed_id: z.number().int().positive().describe('Numeric ID of the RSS feed.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         },
         wrap(({ feed_id }) => api('DELETE', `/api/rss/${feed_id}`)),
     );
 
     // --- Trash ---
-    server.tool(
+    server.registerTool(
         'magneto_list_trash',
-        'List files and folders currently in Magneto Trash (kept for 14 days before permanent purge).',
-        {},
+        {
+            description: 'List files and folders currently in Magneto Trash (kept for 14 days before permanent purge).',
+            inputSchema: {},
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        },
         wrap(() => api('GET', '/api/trash')),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_restore_trash',
-        'Restore a deleted file or folder from Magneto Trash back to the vault.',
         {
-            item_id: z.number().int().positive().describe('Numeric ID of the trash item.'),
+            description: 'Restore a deleted file or folder from Magneto Trash back to the vault.',
+            inputSchema: {
+                item_id: z.number().int().positive().describe('Numeric ID of the trash item.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         },
         wrap(({ item_id }) => api('POST', `/api/trash/${item_id}/restore`, {})),
     );
 
-    server.tool(
+    server.registerTool(
         'magneto_empty_trash',
-        'Permanently delete all items currently in Magneto Trash.',
-        {},
+        {
+            description: 'Permanently delete all items currently in Magneto Trash.',
+            inputSchema: {},
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        },
         wrap(() => api('POST', '/api/trash/empty', {})),
     );
 

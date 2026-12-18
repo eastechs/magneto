@@ -37,6 +37,7 @@ const VMPAL_HELPER = '/Applications/VMPal.app/Contents/Helpers/VMPalMachine.app/
 let mainWindow = null;
 let tray = null;
 let config = { ...DEFAULT_CONFIG };
+let encryptedToken = '';
 let activeTransfersCount = 0;
 let pendingMagnetUrl = null;
 let pendingTorrentPath = null;
@@ -61,9 +62,9 @@ function configPath() {
     return path.join(app.getPath('userData'), 'config.json');
 }
 
-function secureStorageAvailable() {
+async function secureStorageAvailable() {
     return (
-        safeStorage.isEncryptionAvailable() &&
+        (await safeStorage.isAsyncEncryptionAvailable()) &&
         (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
     );
 }
@@ -92,15 +93,20 @@ async function approveWrite(method, endpoint, body, origin) {
     return response === 1;
 }
 
-function loadConfig() {
+async function loadConfig() {
+    let shouldReEncrypt = false;
     try {
         const raw = fs.readFileSync(configPath(), 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed.encryptedToken) {
+            encryptedToken = parsed.encryptedToken;
             parsed.apiToken = '';
             try {
-                if (secureStorageAvailable())
-                    parsed.apiToken = safeStorage.decryptString(Buffer.from(parsed.encryptedToken, 'base64'));
+                if (await secureStorageAvailable()) {
+                    const decrypted = await safeStorage.decryptStringAsync(Buffer.from(encryptedToken, 'base64'));
+                    parsed.apiToken = decrypted.result;
+                    shouldReEncrypt = decrypted.shouldReEncrypt;
+                }
             } catch {
                 // Keep the configured server even if its keychain entry is unavailable.
                 parsed.mcpEnabled = false;
@@ -117,22 +123,41 @@ function loadConfig() {
     }
     const requestedOrigin = normalizeServerUrl(process.env.MAGNETO_URL || config.serverUrl);
     const origin = requestedOrigin || DEFAULT_CONFIG.serverUrl;
-    if (!requestedOrigin || normalizeServerUrl(config.serverUrl) !== origin) config.apiToken = '';
+    if (!requestedOrigin || normalizeServerUrl(config.serverUrl) !== origin) {
+        config.apiToken = '';
+        encryptedToken = '';
+    }
     config.serverUrl = origin;
-    if (config.apiToken && !IS_STDIO_MCP) saveConfigToDisk();
+    if (config.apiToken && !IS_STDIO_MCP && (!encryptedToken || shouldReEncrypt)) {
+        await setApiToken(config.apiToken);
+        saveConfigToDisk();
+    }
     if (requestedOrigin && process.env.MAGNETO_API_TOKEN) {
         config.apiToken = process.env.MAGNETO_API_TOKEN.trim();
     }
     config.mcpPort = normalizePort(config.mcpPort) || DEFAULT_CONFIG.mcpPort;
 }
 
+async function setApiToken(token) {
+    const origin = config.serverUrl;
+    if (token !== config.apiToken || !token) encryptedToken = '';
+    config.apiToken = token;
+    if (!token || token === process.env.MAGNETO_API_TOKEN?.trim()) return;
+    try {
+        if (!(await secureStorageAvailable())) return;
+        const encrypted = await safeStorage.encryptStringAsync(token);
+        // A user can switch servers or clear the token while the keychain responds.
+        if (config.serverUrl === origin && config.apiToken === token) encryptedToken = encrypted.toString('base64');
+    } catch {
+        // Keep the token in memory when the OS key store is locked.
+    }
+}
+
 function saveConfigToDisk() {
     try {
         fs.mkdirSync(path.dirname(configPath()), { recursive: true });
         const { apiToken, ...stored } = config;
-        if (apiToken && apiToken !== process.env.MAGNETO_API_TOKEN?.trim() && secureStorageAvailable()) {
-            stored.encryptedToken = safeStorage.encryptString(apiToken).toString('base64');
-        }
+        if (encryptedToken) stored.encryptedToken = encryptedToken;
         const tmp = configPath() + '.' + process.pid;
         fs.writeFileSync(tmp, JSON.stringify(stored, null, 2), { mode: 0o600 });
         fs.renameSync(tmp, configPath());
@@ -440,7 +465,8 @@ function createWindow() {
         return { action: 'deny' };
     });
 
-    const guardNavigation = (event, url) => {
+    const guardNavigation = (event) => {
+        const { url } = event;
         if (isServerPage(url, config.serverUrl) || isSplashPage(url)) {
             return;
         }
@@ -956,7 +982,7 @@ ipcMain.handle('magneto:set-api-token', async (event, token) => {
     if (!clean.startsWith('mg_')) {
         return { ok: false, message: 'Token must start with mg_' };
     }
-    config.apiToken = clean;
+    await setApiToken(clean);
     if (!saveConfigToDisk()) return { ok: false, message: 'Secure storage unavailable. Token is in memory only.' };
     const status = await reconcileHttpMcpServer();
     return { ok: true, mcpStatus: status };
@@ -992,6 +1018,7 @@ ipcMain.handle('magneto:save-config', async (event, next) => {
     }
     if (config.serverUrl !== normalized) {
         config.apiToken = '';
+        encryptedToken = '';
     }
     config.serverUrl = normalized;
     config.vmName = String(next?.vmName || 'Magneto').trim() || 'Magneto';
@@ -1010,11 +1037,10 @@ ipcMain.handle('magneto:save-mcp-config', async (event, next) => {
     }
     config.mcpEnabled = Boolean(next?.mcpEnabled);
     config.mcpPort = port;
-    if (typeof next?.apiToken === 'string' && next.apiToken.trim() !== '') {
-        config.apiToken = next.apiToken.trim();
-    }
     if (next?.clearToken) {
-        config.apiToken = '';
+        await setApiToken('');
+    } else if (typeof next?.apiToken === 'string' && next.apiToken.trim() !== '') {
+        await setApiToken(next.apiToken.trim());
     }
     const persisted = saveConfigToDisk();
     const status = await reconcileHttpMcpServer();
@@ -1117,7 +1143,7 @@ if (!IS_STDIO_MCP) {
 }
 
 void app.whenReady().then(async () => {
-    loadConfig();
+    await loadConfig();
 
     if (IS_STDIO_MCP) {
         if (process.platform === 'darwin' && app.dock) {

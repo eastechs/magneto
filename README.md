@@ -42,9 +42,15 @@ Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) o
 
 ### Prerequisites
 
-- **Go 1.27+**
-- **Node.js 22+** and `npm`
+- **Go 1.27.5+**
+- **Node.js 26 LTS** and `npm`
 - *(Optional)* `yt-dlp` and `ffmpeg` on `PATH` for video/audio downloads
+
+### Dependency checks
+
+After `npm ci` and `npm --prefix desktop ci`, run `npm run audit:npm` to check both lockfiles for advisories and both sets of direct dependencies for newer releases. Include development dependencies because Electron ships inside Desktop. Check [Electron’s support schedule](https://releases.electronjs.org/schedule) when reviewing the runtime.
+
+Run `go list -m -u -retracted all` and `govulncheck ./...` with the [Go vulnerability scanner](https://go.dev/doc/security/vuln/). The torrent library currently needs `mmsg` 1.1.1 because 1.2.0 changed the address API used by `go-libutp`.
 
 ### Run Locally
 
@@ -224,7 +230,7 @@ For a local VM, disable host file sharing, limit forwarding to localhost and enf
 
 ## Desktop App (`desktop/` — macOS, Windows, Linux)
 
-Magneto includes a self-contained Electron desktop app (`desktop/`) for **macOS, Windows, and Linux** that connects to either a local VM or a remote cloud server:
+Magneto includes a self-contained Electron desktop app (`desktop/`) for **macOS 13+, Windows, and Linux** that connects to either a local VM or a remote cloud server:
 
 - **Live Local Download Tray:** Downloading files or streaming `Folder ZIP` archives to your computer opens a collapsible bottom-right download tray showing transferred bytes, percentage, live speed (MB/s), ETA, **Pause / Resume / Cancel**, native Dock/taskbar progress bar, **Show in Finder / Explorer**, and OS completion notifications.
 - **Native Desktop UX:** Frameless dark `hiddenInset` titlebar on macOS, custom Magneto icons (`.icns`, `.ico`, `.png`), system tray / menu bar icon, live Dock transfer badge, and native OS notifications for finished transfers.
@@ -233,7 +239,7 @@ Magneto includes a self-contained Electron desktop app (`desktop/`) for **macOS,
 
 ```bash
 # Install desktop dependencies & run in development
-npm --prefix desktop install
+npm --prefix desktop ci
 npm --prefix desktop start
 
 # macOS: build Magneto.app (desktop/dist/mac-arm64/Magneto.app) or distributable .dmg
@@ -277,6 +283,8 @@ Desktop installers are built locally from source with the commands above. Pushin
 ```
 
 ### Exposed MCP Tools (23)
+
+Both transports report whether each tool is read-only, can be destructive, is safe to repeat, and interacts with external systems. The six status, list, and search tools are read-only. Desktop asks for approval before sending any change to Magneto, even when a client ignores the hints.
 
 - **Status:** `magneto_status`
 - **Transfers:** `magneto_list_transfers`, `magneto_add_transfer`, `magneto_delete_transfer`, `magneto_retry_transfer`, `magneto_rescan_transfer`, `magneto_clear_finished_transfers`
