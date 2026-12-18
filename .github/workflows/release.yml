@@ -30,6 +30,13 @@ jobs:
                   node-version-file: '.nvmrc'
                   cache: npm
 
+            - name: Audit web, Desktop and Go dependencies
+              run: |
+                  npm audit --package-lock-only --include=dev
+                  npm --prefix desktop audit --package-lock-only --include=dev
+                  go mod verify
+                  go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
             - name: Check and build frontend assets
               run: |
                   npm ci
@@ -99,4 +106,5 @@ jobs:
                   gh release create "$TAG" --verify-tag release-assets/* \
                     --repo "${GITHUB_REPOSITORY}" \
                     --title "Magneto ${TAG}" \
+                    --notes "See the [changelog](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/CHANGELOG.md) for changes and upgrade instructions." \
                     --generate-notes

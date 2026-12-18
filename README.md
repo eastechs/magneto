@@ -4,6 +4,8 @@ A self-hosted, put.io-style download manager built with **Laravel Go**, **Inerti
 
 Download torrents, magnet links, direct URLs, and video/audio pages (`yt-dlp`) onto an isolated local VM or cloud server, scan them for threats, extract archives automatically, and manage everything from a clean dark UI, REST API, or AI assistant.
 
+See the [changelog](CHANGELOG.md) for release notes and upgrade instructions.
+
 ![Magneto Transfers queue showing live torrent, yt-dlp media, ClamAV scanning, auto-extraction, and quarantine status](resources/images/magneto-transfers.png)
 
 ---
