@@ -933,7 +933,7 @@ npm run dev</code></pre>
             <!-- Built-in MCP Server -->
             <section id="mcp" class="border-b border-zinc-800/70 py-20 sm:py-24">
                 <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-                    <div class="grid items-start gap-10 lg:grid-cols-2">
+                    <div class="grid grid-cols-1 items-start gap-10 lg:grid-cols-2">
                         <div>
                             <p class="text-xs font-semibold uppercase tracking-widest text-orange-400">
                                 AI Agents · Model Context Protocol
@@ -991,12 +991,14 @@ npm run dev</code></pre>
                                 role="region"
                                 aria-labelledby="mcp-config-title"
                                 tabindex="0"
-                                class="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-200"
+                                class="mt-4 rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-zinc-200"
                             ><code id="mcp-config-code">{
   "mcpServers": {
     "magneto": {
       "url": "http://127.0.0.1:42070/mcp",
-      "headers": { "Authorization": "Bearer &lt;local client token&gt;" }
+      "headers": {
+        "Authorization": "Bearer &lt;local client token&gt;"
+      }
     }
   }
 }</code></pre>
